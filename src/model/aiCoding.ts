@@ -31,6 +31,8 @@ export interface AiJob {
   examplesPerCode: number;
   /** Characters of text per request at most. */
   batchChars: number;
+  /** The prompt wording to use (overrides defaults). */
+  prompts: AiPrompts;
 }
 
 export interface AiSuggestion {

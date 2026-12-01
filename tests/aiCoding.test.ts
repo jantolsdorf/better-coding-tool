@@ -27,6 +27,7 @@ beforeEach(() => {
     split: { mode: 'paragraph', paragraphBreak: 'blank', separators: [] },
     examplesPerCode: 0,
     batchChars: 6000,
+    prompts: DEFAULT_PROMPTS,
   };
 });
 

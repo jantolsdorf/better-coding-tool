@@ -6,9 +6,6 @@ dialog.modal.ai-settings {
 dialog.modal.ai-code {
   width: min(880px, 95vw);
 }
-.ai-code .modal-inner {
-  max-height: 90vh;
-}
 .ai-settings .row,
 .ai-setup .row {
   display: flex;
@@ -233,11 +230,6 @@ mark.ai-coded {
 }
 
 /* The prompt in the settings */
-.ai-prompt {
-  margin-top: 16px;
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
-}
 .ai-prompt > summary {
   cursor: pointer;
   font-weight: 600;
@@ -257,4 +249,52 @@ textarea.field.ai-prompt-text {
   display: flex;
   justify-content: flex-end;
   margin-top: 8px;
+}
+
+/* Codebook and examples preview */
+.ai-preview-section {
+  margin: 8px 0;
+}
+.ai-preview-list {
+  margin: 6px 0 8px;
+  padding-left: 18px;
+  font-size: 0.92em;
+}
+.ai-preview-list li {
+  margin-bottom: 4px;
+}
+.ai-preview-list li strong {
+  color: var(--text);
+}
+.ai-examples {
+  margin: 4px 0 0;
+  padding-left: 14px;
+  color: var(--muted);
+}
+.ai-examples li {
+  margin-bottom: 2px;
+}
+
+.ai-prompt-reset {
+  margin-top: 6px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.ai-preview-prompt {
+  margin: 8px 0;
+}
+
+.ai-preview-text {
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px;
+  max-height: 300px;
+  overflow: auto;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.85em;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-all;
 }

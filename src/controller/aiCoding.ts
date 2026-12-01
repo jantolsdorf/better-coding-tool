@@ -109,7 +109,7 @@ export async function runAiJob(s: AiSettings, job: AiJob, signal: AbortSignal, o
     if (signal.aborted) return;
     const progress: AiProgress = { done: i + 1, total: batches.length, suggestions: [], problems: [] };
     try {
-      const answer = await chatCompletion(s, buildMessages(job, batch, s.prompts), signal);
+      const answer = await chatCompletion(s, buildMessages(job, batch, job.prompts), signal);
       const parsed = parseAnswer(job, batch, answer);
       progress.suggestions = parsed.suggestions.filter((x) => !seen.has(x.key) && seen.add(x.key));
       progress.problems = parsed.problems;

@@ -5,7 +5,7 @@
 
 import './aiCode.css';
 import { applyAccepted, runAiJob } from '../controller/aiCoding';
-import { aiBatches, textSize, type AiJob, type AiSplit, type AiSuggestion } from '../model/aiCoding';
+import { ANSWER_FORMATS, DEFAULT_PROMPTS, aiBatches, textSize, type AiJob, type AiPrompts, type AiSplit, type AiSuggestion } from '../model/aiCoding';
 import { aiConfigured, aiHost, loadAiSettings, type AiSettings } from '../model/aiSettings';
 import type { ParagraphBreak } from '../model/autoCode';
 import { codeById, codeChain, codePath, codesInTreeOrder, subtreeOf } from '../model/codes';
@@ -40,6 +40,9 @@ export async function openAiCodeDialog() {
   let suggestions: AiSuggestion[] = [];
   let closeOk = false;
 
+  // Local prompt state, initialized from settings (but not stored back in settings anymore)
+  let prompts: AiPrompts = { ...DEFAULT_PROMPTS };
+
   const close = () => {
     closeOk = true;
     dlg.close();
@@ -73,7 +76,7 @@ export async function openAiCodeDialog() {
         'div',
         { class: 'modal-head' },
         title,
-        h('button', { type: 'button', class: 'btn small', title: 'API, key and model', onClick: () => void editSettings() }, 'AI settings…'),
+        h('button', { type: 'button', class: 'btn small', title: 'API, key and model', onClick: () => void editSettings() }, 'AI settings'),
       ),
       body,
       foot,
@@ -83,13 +86,16 @@ export async function openAiCodeDialog() {
   dlg.showModal();
 
   const editSettings = async () => {
+    // Just open the settings dialog; the current prompts are used for the next job
     const set = await openAiSettings();
-    if (set) settings = set;
+    if (set) {
+      settings = set;
+    }
     setup.refresh();
   };
 
   // ---------------- setup ----------------
-  const setup = setupPanel(() => settings, (job) => void run(job), requestClose);
+  const setup = setupPanel(() => settings, prompts, (job) => void run(job), requestClose);
   const showSetup = () => {
     title.textContent = 'AI coding';
     body.replaceChildren(setup.el);
@@ -154,13 +160,53 @@ export async function openAiCodeDialog() {
 
 // ======================= setup panel =======================
 
-function setupPanel(settings: () => AiSettings, onRun: (job: AiJob) => void, onClose: () => void) {
+function setupPanel(settings: () => AiSettings, prompts: AiPrompts, onRun: (job: AiJob) => void, onClose: () => void) {
+  // ---- prompt field helper ----
+  const promptField = (key: keyof AiPrompts, rows: number, placeholder: string): HTMLTextAreaElement => {
+    const area = h('textarea', { class: 'field ai-prompt-text', rows, spellcheck: 'false', placeholder });
+    area.value = prompts[key];
+    return area;
+  };
+
+  // Reset button helper
+  const resetPromptButton = (field: HTMLTextAreaElement, key: keyof AiPrompts) => {
+    const btn = h('button', { type: 'button', class: 'btn small', title: 'Reset to default' }, 'Reset');
+    btn.addEventListener('click', () => {
+      field.value = DEFAULT_PROMPTS[key];
+    });
+    return btn;
+  };
+
+  // Auto-save on input - update local prompts state
+  const setupAutoSave = (field: HTMLTextAreaElement, key: keyof AiPrompts) => {
+    field.addEventListener('input', () => {
+      prompts[key] = field.value;
+    });
+  };
+
+  // ---- prompts section helpers ----
+  const fixedFormat = (text: string) =>
+    h('p', { class: 'ai-format' }, h('span', { class: 'muted' }, 'Always added (the tool reads the answer in this form): '), h('br'), h('code', {}, text));
+
+  // Paragraph prompt - appears with paragraph options (defined here so it can be included in paragraphOptions)
+  const paragraphTask = promptField('paragraphTask', 4, DEFAULT_PROMPTS.paragraphTask);
+  setupAutoSave(paragraphTask, 'paragraphTask');
+  const paragraphTaskReset = resetPromptButton(paragraphTask, 'paragraphTask');
+  const paragraphPromptSection = h(
+    'div',
+    { class: 'ai-prompt' },
+    h('label', { class: 'label' }, 'Prompt'),
+    paragraphTask,
+    fixedFormat(ANSWER_FORMATS.paragraph),
+    h('span', { class: 'muted ai-prompt-reset' }, ' ', paragraphTaskReset),
+  );
+
   // ---- codes ----
   const chosenCodes = new Set<string>();
-  const filter = h('input', { type: 'search', class: 'field', placeholder: 'Filter codes…' });
+  const filter = h('input', { type: 'search', class: 'field', placeholder: 'Filter codes' });
   const codeList = h('div', { class: 'ai-codes' });
   const codeCount = h('span', { class: 'muted' });
-  const renderCodes = () => {
+  let renderCodes = () => {
     const q = filter.value.trim().toLowerCase();
     codeList.replaceChildren(
       ...codesInTreeOrder()
@@ -204,15 +250,6 @@ function setupPanel(settings: () => AiSettings, onRun: (job: AiJob) => void, onC
   const breakBlank = radio(`${name}-b`, 'blank', true);
   const breakCustom = radio(`${name}-b`, 'custom');
   const separators = h('textarea', { class: 'field', rows: 2, placeholder: 'One separator per line, e.g.\nInterviewer:' });
-  const paragraphOptions = h(
-    'div',
-    { class: 'ac-paragraph-options' },
-    h('span', { class: 'muted' }, 'A paragraph ends at'),
-    h('label', {}, breakLine, ' every line break'),
-    h('label', {}, breakBlank, ' empty lines'),
-    h('label', {}, breakCustom, ' custom separators (a new paragraph starts where one occurs):'),
-    separators,
-  );
 
   // ---- examples ----
   const shareExamples = h('input', { type: 'checkbox' });
@@ -231,20 +268,154 @@ function setupPanel(settings: () => AiSettings, onRun: (job: AiJob) => void, onC
           paragraphBreak: (breakLine.checked ? 'line' : breakCustom.checked ? 'custom' : 'blank') as ParagraphBreak,
           separators: separators.value.split('\n').map((s) => s.trim()).filter(Boolean),
         };
-  const job = (): AiJob => ({
-    codeIds: codesInTreeOrder().filter((c) => chosenCodes.has(c.id)).map((c) => c.id),
-    docIds: [...docs.chosen],
-    split: split(),
-    examplesPerCode: shareExamples.checked ? Number(perCode.value) : 0,
-    batchChars: settings().batchChars,
-  });
+
+  // Paragraph options
+  const paragraphOptions = h(
+    'div',
+    { class: 'ac-paragraph-options' },
+    h('span', {}, 'How do you want to divide documents into paragraphs?'),
+    h('label', {}, breakLine, ' every line break defines a new paragraph'),
+    h('label', {}, breakBlank, ' empty lines define a new paragraph'),
+    h('label', {}, breakCustom, ' custom separators (a new paragraph starts where one occurs):'),
+    separators,
+  );
+
+  // Coding prompt - appears at the top
+  const codingPrompt = promptField('system', 4, DEFAULT_PROMPTS.system);
+  setupAutoSave(codingPrompt, 'system');
+  const codingPromptReset = resetPromptButton(codingPrompt, 'system');
+  const codingPromptSection = h(
+    'div',
+    { class: 'ai-prompt' },
+    h('label', { class: 'label ai-section' }, 'Coding instructions for the LLM (sent as system message)'),
+    codingPrompt,
+    h('span', { class: 'muted ai-prompt-reset' }, ' ', codingPromptReset),
+  );
+
+  // Document prompt - appears with document options
+  const documentTask = promptField('documentTask', 4, DEFAULT_PROMPTS.documentTask);
+  setupAutoSave(documentTask, 'documentTask');
+  const documentTaskReset = resetPromptButton(documentTask, 'documentTask');
+  const documentPromptSection = h(
+    'div',
+    { class: 'ai-prompt' },
+    h('label', { class: 'label' }, 'Prompt'),
+    documentTask,
+    fixedFormat(ANSWER_FORMATS.document),
+    h('span', { class: 'muted ai-prompt-reset' }, ' ', documentTaskReset),
+  );
+
+  // ---- codebook and examples preview ----
+  const previewPrompt = h('div', { class: 'ai-preview-prompt' });
+  const docById = (id: string) => project.docs.find((d) => d.id === id);
+
+  // Build the prompt text that would be sent (user message content)
+  const buildPreviewPromptText = (j: AiJob): string => {
+    const codes = j.codeIds.map((id) => codeById(id)!);
+    // Build codebook text similar to codebookText() in aiCoding.ts
+    const codebookLines: string[] = [];
+    codes.forEach((code, idx) => {
+      const codeRef = `C${idx + 1}`;
+      const path = codePath(code);
+      const lines = [`${codeRef}: ${path}`];
+      if (code.description?.trim()) {
+        lines.push(`  Definition: ${code.description.trim().replace(/\s+/g, ' ')}`);
+      }
+      if (shareExamples.checked && j.examplesPerCode > 0) {
+        const segs = project.segments.filter((seg) => seg.codeId === code.id);
+        segs.slice(0, j.examplesPerCode).forEach((seg, exIdx) => {
+          const doc = docById(seg.docId);
+          const text = seg.text.length > 200 ? `${seg.text.slice(0, 200)}…` : seg.text;
+          lines.push(`  Example ${exIdx + 1}: "${text}" (from ${doc?.name || 'unknown doc'})`);
+        });
+      }
+      codebookLines.push(lines.join('\n'));
+    });
+    const codebook = codebookLines.join('\n');
+
+    // Add task
+    const task = j.split.mode === 'paragraph' ? (j.prompts.paragraphTask || DEFAULT_PROMPTS.paragraphTask) : (j.prompts.documentTask || DEFAULT_PROMPTS.documentTask);
+
+    // Add answer format
+    const answerFormat = j.split.mode === 'paragraph' ? ANSWER_FORMATS.paragraph : ANSWER_FORMATS.document;
+
+    // Calculate text length
+    let textLength = 0;
+    const docs = j.docIds.map((id) => docById(id)!);
+    docs.forEach((doc) => {
+      textLength += doc.content.length;
+    });
+
+    // Build preview text with placeholder for actual document content
+    const placeholder = `[Document content would be inserted here - ${textLength.toLocaleString()} characters]`;
+
+    if (j.split.mode === 'paragraph') {
+      // Show placeholder for all passages
+      const passageText = j.docIds.map((_, i) => `[P${i + 1}]\n${placeholder}`).join('\n\n');
+      return `${codebook}\n\n${task}\n${answerFormat}\n\nPassages:\n${passageText}`;
+    } else {
+      // Document mode - show placeholder
+      return `${codebook}\n\n${task}\n${answerFormat}\n\nText:\n${placeholder}`;
+    }
+  };
+
+  const updatePreview = () => {
+    const j = job();
+    if (!j.codeIds.length || !j.docIds.length) {
+      previewPrompt.replaceChildren();
+      previewPrompt.textContent = 'Choose codes and documents to see the preview.';
+      return;
+    }
+
+    // Show the full prompt text that would be sent
+    const promptText = buildPreviewPromptText(j);
+    previewPrompt.replaceChildren(
+      h('pre', { class: 'ai-preview-text' }, promptText),
+    );
+  };
+
+  // Update preview when relevant fields change
+  const updatePreviewOn = (el: EventTarget | null) => {
+    if (el) {
+      el.removeEventListener('change', updatePreview);
+      el.addEventListener('change', updatePreview);
+    }
+  };
+  updatePreviewOn(filter);
+  updatePreviewOn(shareExamples);
+  updatePreviewOn(perCode);
+  // Update when code checkboxes change
+  const originalRenderCodes = renderCodes;
+  renderCodes = () => {
+    originalRenderCodes();
+    updatePreview();
+  };
+
+  const job = (): AiJob => {
+    return {
+      codeIds: codesInTreeOrder().filter((c) => chosenCodes.has(c.id)).map((c) => c.id),
+      docIds: [...docs.chosen],
+      split: split(),
+      examplesPerCode: shareExamples.checked ? Number(perCode.value) : 0,
+      batchChars: settings().batchChars,
+      prompts: {
+        system: codingPrompt.value.trim() || DEFAULT_PROMPTS.system,
+        paragraphTask: paragraphTask.value.trim() || DEFAULT_PROMPTS.paragraphTask,
+        documentTask: documentTask.value.trim() || DEFAULT_PROMPTS.documentTask,
+      },
+    };
+  };
 
   const update = () => {
     const s = settings();
     const j = job();
     codeCount.textContent = `${j.codeIds.length} chosen`;
-    paragraphOptions.hidden = j.split.mode !== 'paragraph';
+    const isParagraphMode = j.split.mode === 'paragraph';
+    paragraphOptions.hidden = !isParagraphMode;
     separators.disabled = !breakCustom.checked;
+    paragraphPromptSection.hidden = !isParagraphMode;
+    documentPromptSection.hidden = isParagraphMode;
+
     const withExamples = j.codeIds.filter((id) => project.segments.some((seg) => seg.codeId === id)).length;
     exampleNote.textContent = j.codeIds.length ? `${withExamples} of ${j.codeIds.length} chosen codes have coded passages to share.` : '';
     perCode.disabled = !shareExamples.checked;
@@ -280,19 +451,22 @@ function setupPanel(settings: () => AiSettings, onRun: (job: AiJob) => void, onC
         { class: 'ai-privacy' },
         `The text of the chosen documents${j.examplesPerCode ? ', the shared examples' : ''} and the chosen codes with their definitions are sent to `,
         h('strong', {}, aiHost(s)),
-        '. Make sure this is allowed for your data (participants’ consent, ethics approval, data protection).',
+        '. Make sure this is allowed for your data (participants\' consent, ethics approval, data protection).',
       ),
     );
   };
   for (const el of [byParagraph, byDocument, breakLine, breakBlank, breakCustom, shareExamples, perCode]) el.addEventListener('change', update);
   separators.addEventListener('input', update);
   sendBtn.addEventListener('click', () => onRun(job()));
+  // Update when prompts change
+  [codingPrompt, paragraphTask, documentTask].forEach((field) => field.addEventListener('input', update));
 
   renderCodes();
   const el = h(
     'div',
     { class: 'ai-setup' },
-    h('label', { class: 'label ai-section' }, h('span', { class: 'grow' }, '1 · Codes to apply '), codeCount),
+    codingPromptSection,
+    h('label', { class: 'label ai-section' }, h('span', { class: 'grow' }, 'Codes to apply '), codeCount),
     h(
       'div',
       { class: 'row' },
@@ -301,25 +475,38 @@ function setupPanel(settings: () => AiSettings, onRun: (job: AiJob) => void, onC
       h('button', { type: 'button', class: 'btn small', onClick: () => setAllCodes(false) }, 'None'),
     ),
     codeList,
-    h('p', { class: 'muted ai-note' }, 'The AI decides by each code’s name and definition (code details → Description). Codes without a definition are guessed from the name.'),
-    h('label', { class: 'label ai-section ac-docs-label' }, h('span', { class: 'grow' }, '2 · Documents'), h('label', { class: 'ac-all' }, docs.allBox, ' All documents')),
+    h('p', { class: 'muted ai-note' }, 'The AI decides by each code\'s name and definition (code details → Description). Codes without a definition are guessed from the name.'),
+    h('label', { class: 'label ai-section ac-docs-label' }, h('span', { class: 'grow' }, 'Documents to apply codes to'), h('label', { class: 'ac-all' }, docs.allBox, ' All documents')),
     docs.list,
-    h('label', { class: 'label ai-section' }, '3 · How the text is sent'),
+    h('label', { class: 'label ai-section' }, 'Document processing'),
     h(
       'div',
       { class: 'ai-choices' },
-      h('label', {}, byParagraph, h('span', {}, h('strong', {}, 'Paragraph by paragraph'), ' — the AI reads one paragraph at a time and quotes the sentences in it that make the point.')),
+      h('label', {}, byParagraph, h('span', {}, h('strong', {}, 'Paragraph by paragraph'), ' — a document is sent one paragraph at a time.')),
       paragraphOptions,
-      h('label', {}, byDocument, h('span', {}, h('strong', {}, 'Whole documents'), ' — the AI reads the whole text (long documents in pieces) and quotes the sentences that make the point.')),
+      h('label', {}, byDocument, h('span', {}, h('strong', {}, 'Whole documents'), ' — entire documents are sent (long documents in pieces).')),
     ),
-    h('label', { class: 'label ai-section' }, '4 · Examples'),
+    paragraphPromptSection,
+    documentPromptSection,
+    h('label', { class: 'label ai-section' }, 'Share code examples?'),
     h('label', { class: 'ai-check' }, shareExamples, ' Share passages you already coded with the chosen codes as examples, up to ', perCode, ' per code'),
     exampleNote,
+    h('label', { class: 'label ai-section' }, 'Prompt preview (this will be sent to the LLM)'),
+    h('div', { class: 'ai-preview-section' }, previewPrompt),
     h('label', { class: 'label ai-section' }, 'Summary'),
     summary,
   );
   const foot = [h('span', { class: 'grow' }), h('button', { type: 'button', class: 'btn', onClick: onClose }, 'Close'), sendBtn];
-  return { el, foot, refresh: update };
+
+  const refresh = () => {
+    update();
+    // Update prompt fields with current local prompt state
+    codingPrompt.value = prompts.system;
+    paragraphTask.value = prompts.paragraphTask;
+    documentTask.value = prompts.documentTask;
+  };
+
+  return { el, foot, refresh };
 }
 
 // ======================= review panel =======================
@@ -376,8 +563,8 @@ function reviewPanel(all: () => AiSuggestion[], job: AiJob) {
     const quote = h('blockquote', { class: 'ai-sugg-text', title: 'Click to show the whole paragraph or less', style: { borderLeftColor: code.color } });
     const renderQuote = (full: boolean) => {
       const near = 160;
-      const pre = full || before.length <= near ? before : `…${before.slice(-near).replace(/^\S*\s/, '')}`;
-      const post = full || after.length <= near ? after : `${after.slice(0, near).replace(/\s\S*$/, '')}…`;
+      const pre = full || before.length <= near ? before : `...${before.slice(-near).replace(/^\S*\s/, '')}`;
+      const post = full || after.length <= near ? after : `${after.slice(0, near).replace(/\s\S*$/, '')}...`;
       quote.replaceChildren(
         h('span', { class: 'ai-context' }, pre),
         h('mark', { class: 'ai-coded', style: { background: hexToRgba(code.color, 0.25) } }, doc.content.slice(s.start, s.end)),
@@ -401,8 +588,8 @@ function reviewPanel(all: () => AiSuggestion[], job: AiJob) {
       h(
         'div',
         { class: 'ai-sugg-actions' },
-        h('button', { type: 'button', class: `btn small fits${s.status === 'accepted' ? ' on' : ''}`, 'aria-pressed': String(s.status === 'accepted'), onClick: toggle('accepted') }, '✓ Fits'),
-        h('button', { type: 'button', class: `btn small misfit${s.status === 'rejected' ? ' on' : ''}`, 'aria-pressed': String(s.status === 'rejected'), onClick: toggle('rejected') }, '✗ Does not fit'),
+        h('button', { type: 'button', class: `btn small fits${s.status === 'accepted' ? ' on' : ''}`, 'aria-pressed': String(s.status === 'accepted'), onClick: toggle('accepted') }, ' Fits'),
+        h('button', { type: 'button', class: `btn small misfit${s.status === 'rejected' ? ' on' : ''}`, 'aria-pressed': String(s.status === 'rejected'), onClick: toggle('rejected') }, ' Does not fit'),
       ),
     );
     return el;
@@ -442,7 +629,7 @@ function reviewPanel(all: () => AiSuggestion[], job: AiJob) {
     progress(done: number, total: number) {
       progressBar.max = Math.max(1, total);
       progressBar.value = done;
-      progressText.textContent = done < total ? `Request ${done + 1} of ${total}…` : `${total} request${total === 1 ? '' : 's'} done`;
+      progressText.textContent = done < total ? `Request ${done + 1} of ${total}...` : `${total} request${total === 1 ? '' : 's'} done`;
     },
     add(items: AiSuggestion[], issues: string[]) {
       if (issues.length) {

@@ -101,7 +101,7 @@ export function openStartDialog({ firstUse }: { firstUse: boolean }) {
     body.replaceChildren(
       qa(
         'Is my data sent anywhere?',
-        true,
+        false,
         h('p', {}, 'No. Everything stays on your computer. The tool makes no network requests: no upload, no account, no tracking, no fonts or scripts from other servers.'),
         h('p', {}, 'The one exception is AI coding, and only if you use it: you set up an AI service yourself (its address and your key), and the tool shows what will be sent and where before you send it. With an AI server on your own computer, even that stays local.'),
         h('p', {}, 'Your documents, codes and memos are saved in this browser’s local storage, on this computer and in this browser only. To keep a backup, move to another computer or share your work, use “Export project”: it downloads a file that you keep or pass on yourself.'),
@@ -139,16 +139,16 @@ export function openStartDialog({ firstUse }: { firstUse: boolean }) {
 
   /** Step 2: the coder's name, for a new project or for an opened project that does not name one. */
   function showName(reason: 'new' | 'opened') {
-    title.textContent = reason === 'new' ? 'Your name' : 'Who is coding?';
-    const input = h('input', { type: 'text', class: 'field', placeholder: 'e.g. Jan', autocomplete: 'name', spellcheck: 'false' });
+    title.textContent = reason === 'new' ? 'Please provide your coder name' : 'Who is coding?';
+    const input = h('input', { type: 'text', class: 'field', placeholder: 'e.g.: Jan or Coder 1', autocomplete: 'name', spellcheck: 'false' });
     body.replaceChildren(
       h(
         'p',
         { class: 'muted' },
         (reason === 'opened' ? 'The opened project does not say who coded it. ' : '') +
-          'What is your name? It labels your coding when you export your project and when others compare their coding with yours. You can change it later at the top.',
+          'Your coder name labels your coding when you export your project and when others compare their coding with yours. You can change your coder name later.',
       ),
-      h('label', { class: 'label' }, 'Your name'),
+      h('label', { class: 'label' }, 'Your coder name'),
       input,
     );
     const go = button(reason === 'new' ? 'Start coding' : 'Continue', 'primary', undefined, true);

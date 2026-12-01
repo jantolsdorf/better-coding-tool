@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chatCompletion, runAiJob, type AiProgress } from '../src/controller/aiCoding';
-import type { AiJob } from '../src/model/aiCoding';
+import { DEFAULT_PROMPTS, type AiJob, type AiPrompts } from '../src/model/aiCoding';
 import { DEFAULT_AI, type AiSettings } from '../src/model/aiSettings';
 import { codeForPath } from '../src/model/codes';
 import { freshProject } from './helpers';
@@ -42,6 +42,7 @@ describe('chatCompletion', () => {
 
 describe('runAiJob', () => {
   let job: AiJob;
+  const prompts: AiPrompts = DEFAULT_PROMPTS;
   beforeEach(() => {
     const [doc] = freshProject('First paragraph.\n\nSecond paragraph.\n\nThird paragraph.');
     job = {
@@ -50,6 +51,7 @@ describe('runAiJob', () => {
       split: { mode: 'paragraph', paragraphBreak: 'blank', separators: [] },
       examplesPerCode: 0,
       batchChars: 20, // one paragraph per request
+      prompts,
     };
   });
 

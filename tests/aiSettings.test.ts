@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DEFAULT_PROMPTS } from '../src/model/aiCoding';
 import { aiConfigured, aiHost, DEFAULT_AI, loadAiSettings, saveAiSettings } from '../src/model/aiSettings';
 
 beforeEach(() => {
@@ -18,12 +17,6 @@ describe('AI settings', () => {
     saveAiSettings({ ...DEFAULT_AI, apiKey: 'sk-secret', model: 'm', rememberKey: true });
     sessionStorage.clear();
     expect(loadAiSettings().apiKey).toBe('sk-secret');
-  });
-
-  it('stores only the prompt texts you changed', () => {
-    saveAiSettings({ ...DEFAULT_AI, prompts: { ...DEFAULT_PROMPTS, paragraphTask: 'Code each turn.' } });
-    expect(JSON.parse(localStorage.getItem('bct:ai:v1')!).prompts).toEqual({ paragraphTask: 'Code each turn.' });
-    expect(loadAiSettings().prompts).toEqual({ ...DEFAULT_PROMPTS, paragraphTask: 'Code each turn.' });
   });
 
   it('needs a URL and a model, but no key (local servers)', () => {

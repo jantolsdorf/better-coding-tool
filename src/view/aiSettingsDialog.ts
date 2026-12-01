@@ -3,7 +3,6 @@
 
 import './aiCode.css';
 import { listModels, testConnection } from '../controller/aiCoding';
-import { ANSWER_FORMATS, DEFAULT_PROMPTS, type AiPrompts } from '../model/aiCoding';
 import { loadAiSettings, saveAiSettings, type AiSettings } from '../model/aiSettings';
 import { h } from './dom';
 import { currentDocument } from './windows';
@@ -35,53 +34,6 @@ export function openAiSettings(): Promise<AiSettings | null> {
     const jsonMode = h('input', { type: 'checkbox', checked: s.jsonMode });
     const status = h('p', { class: 'ai-status muted' });
 
-    // ---- the prompt ----
-    const promptField = (key: keyof AiPrompts, rows: number) => {
-      const area = h('textarea', { class: 'field ai-prompt-text', rows, spellcheck: 'false', placeholder: DEFAULT_PROMPTS[key] });
-      area.value = s.prompts[key];
-      area.addEventListener('input', markEdited);
-      return area;
-    };
-    const promptFields: Record<keyof AiPrompts, HTMLTextAreaElement> = {
-      system: promptField('system', 7),
-      paragraphTask: promptField('paragraphTask', 2),
-      documentTask: promptField('documentTask', 4),
-    };
-    const promptSummary = h('summary', {}, 'Prompt');
-    const resetPrompts = h('button', { type: 'button', class: 'btn small', title: 'Put back the default wording' }, 'Reset to default');
-    function markEdited() {
-      const edited = (Object.keys(promptFields) as (keyof AiPrompts)[]).some((k) => promptFields[k].value.trim() !== DEFAULT_PROMPTS[k]);
-      promptSummary.textContent = edited ? 'Prompt (edited)' : 'Prompt';
-      resetPrompts.disabled = !edited;
-    }
-    resetPrompts.addEventListener('click', () => {
-      for (const k of Object.keys(promptFields) as (keyof AiPrompts)[]) promptFields[k].value = DEFAULT_PROMPTS[k];
-      markEdited();
-    });
-    markEdited();
-    const fixedFormat = (text: string) =>
-      h('p', { class: 'ai-format' }, h('span', { class: 'muted' }, 'Always added after it (the tool reads the answer in this form): '), h('code', {}, text));
-    const promptSection = h(
-      'details',
-      { class: 'ai-prompt' },
-      promptSummary,
-      h(
-        'p',
-        { class: 'muted ai-note' },
-        'Each request sends two messages: the instructions (as the system message), and a message with the codebook ' +
-          '(each chosen code as C1, C2…: its path, definition and, if shared, examples), then the task with the answer format, then the text.',
-      ),
-      h('label', { class: 'label' }, 'Instructions (system message)'),
-      promptFields.system,
-      h('label', { class: 'label' }, 'Task when sending paragraphs'),
-      promptFields.paragraphTask,
-      fixedFormat(ANSWER_FORMATS.paragraph),
-      h('label', { class: 'label' }, 'Task when sending whole documents'),
-      promptFields.documentTask,
-      fixedFormat(ANSWER_FORMATS.document),
-      h('div', { class: 'ai-prompt-actions' }, resetPrompts),
-    );
-
     const current = (): AiSettings => ({
       baseUrl: baseUrl.value.trim(),
       apiKey: apiKey.value.trim(),
@@ -90,12 +42,6 @@ export function openAiSettings(): Promise<AiSettings | null> {
       temperature: Math.min(2, Math.max(0, Number(temperature.value) || 0)),
       jsonMode: jsonMode.checked,
       batchChars: Math.min(100000, Math.max(500, Math.round(Number(batchChars.value) || 6000))),
-      // An emptied field means the default.
-      prompts: {
-        system: promptFields.system.value.trim() || DEFAULT_PROMPTS.system,
-        paragraphTask: promptFields.paragraphTask.value.trim() || DEFAULT_PROMPTS.paragraphTask,
-        documentTask: promptFields.documentTask.value.trim() || DEFAULT_PROMPTS.documentTask,
-      },
     });
     const say = (text: string, kind: 'muted' | 'ok' | 'error') => {
       status.textContent = text;
@@ -145,8 +91,7 @@ export function openAiSettings(): Promise<AiSettings | null> {
           h(
             'p',
             { class: 'muted ai-intro' },
-            'For AI coding, any API compatible with OpenAI’s chat completions works: OpenAI itself, or a server on your own computer or network ' +
-              '(e.g. Ollama: http://localhost:11434/v1, LM Studio: http://localhost:1234/v1), which keeps the text local.',
+            'Insert any OpenAI API compatible url (e.g., OpenAI: https://api.openai.com/v1, Ollama: http://localhost:11434/v1, LM Studio: http://localhost:1234/v1).',
           ),
           h('label', { class: 'label' }, 'Base URL'),
           baseUrl,
@@ -164,7 +109,6 @@ export function openAiSettings(): Promise<AiSettings | null> {
             h('label', { title: 'Paragraphs are sent together up to this size; whole documents are cut into pieces of this size' }, 'Characters per request ', batchChars),
             h('label', { title: 'Ask the server for a JSON answer; turn off if the server does not support it' }, jsonMode, ' JSON mode'),
           ),
-          promptSection,
           status,
         ),
         h(

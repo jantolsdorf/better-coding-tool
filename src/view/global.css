@@ -212,6 +212,9 @@ dialog {
 .btn.primary:hover {
   background: var(--accent-hover);
 }
+.btn.primary:disabled {
+  opacity: 0.85;
+}
 .btn.danger {
   color: var(--danger);
   border-color: var(--danger-border);
@@ -318,8 +321,9 @@ kbd {
   color: var(--text);
 }
 .btn:disabled {
-  opacity: 0.4;
+  opacity: 0.6;
   cursor: default;
+  color: var(--muted);
   background: var(--surface);
 }
 .menu-list button {
