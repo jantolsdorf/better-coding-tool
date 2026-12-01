@@ -225,7 +225,7 @@ export function exportTableCSV(scope: 'current' | 'all') {
   const docs = scope === 'current' ? [currentDoc()].filter((d): d is Doc => !!d) : docsInTreeOrder();
   if (!docs.length) return toast(scope === 'current' ? 'Open a document first.' : 'There are no documents.');
   const ids = docs.map((d) => d.id);
-  const csv = tableCSV(docs, tableColumns(ids), memoColumns(ids));
+  const csv = tableCSV(docs, tableColumns(), memoColumns(ids));
   const what = scope === 'current' ? safeFileName(docs[0].name.replace(/\.txt$/i, '')) : 'all-documents';
   downloadFile(`table-${what}-${today()}.csv`, csv, 'text/csv');
 }

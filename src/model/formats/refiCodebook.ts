@@ -5,18 +5,11 @@
 
 import { codesInTreeOrder } from '../codes';
 import type { Code } from '../types';
-import { PALETTE, uid } from '../util';
+import { isGuid, PALETTE, uid, uuid } from '../util';
 
 const NS = 'urn:QDA-XML:codebook:1.0';
 
-export function uuid(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const x = [...b].map((n) => n.toString(16).padStart(2, '0')).join('');
-  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
-}
+export { uuid };
 
 /** Text safe for XML: escaped, and without the control characters XML 1.0 forbids. */
 export function xml(s: string): string {
@@ -31,7 +24,11 @@ export function xml(s: string): string {
 export const attr = (name: string, value: string | number | undefined | null) =>
   value === undefined || value === null || value === '' ? '' : ` ${name}="${xml(String(value))}"`;
 
-export const byLocal = (el: Element | Document, name: string) => [...el.getElementsByTagNameNS('*', name)] as Element[];
+/** Elements named `name` in any namespace (by local name, for DOMs without namespace lookup, e.g. in tests). */
+export function byLocal(el: Element | Document, name: string): Element[] {
+  const found = [...el.getElementsByTagNameNS('*', name)];
+  return found.length ? found : [...el.getElementsByTagName('*')].filter((e) => e.localName === name);
+}
 export const children = (el: Element, name: string) => [...el.children].filter((c) => c.localName === name);
 
 // ---------- writing ----------
@@ -58,12 +55,24 @@ export function codeXml(c: ExportCode, indent: string): string {
   );
 }
 
+/**
+ * The GUID to write for an item: its stored one, or a new one if it has none or it is already used
+ * in this file (GUIDs must be unique within a file). Adds it to `used`.
+ */
+export function exportGuid(guid: string | undefined, used: Set<string>): string {
+  let g = isGuid(guid) && !used.has(guid.toLowerCase()) ? guid : uuid();
+  while (used.has(g.toLowerCase())) g = uuid();
+  used.add(g.toLowerCase());
+  return g;
+}
+
 /** A codebook as a tree of codes to write, in the custom order. */
 function codeTree(codes: Code[]): ExportCode[] {
   const nodes = new Map<string, ExportCode>();
   const roots: ExportCode[] = [];
+  const used = new Set<string>();
   for (const c of codesInTreeOrder(null, 0, codes)) {
-    const node: ExportCode = { guid: uuid(), name: c.name, color: c.color, description: c.description, children: [] };
+    const node: ExportCode = { guid: exportGuid(c.guid, used), name: c.name, color: c.color, description: c.description, children: [] };
     nodes.set(c.id, node);
     const parent = c.parentId ? nodes.get(c.parentId) : undefined;
     (parent ? parent.children : roots).push(node);
@@ -107,9 +116,12 @@ export function parseCodes(codesEl: Element): { codes: Code[]; byGuid: Map<strin
       // Without a color of its own, a subcode takes its parent's (as in this tool).
       const color = expandColor(el.getAttribute('color')) ?? parentColor ?? PALETTE[codes.length % PALETTE.length];
       const description = children(el, 'Description')[0]?.textContent?.trim() || undefined;
+      const guid = el.getAttribute('guid') ?? '';
       const code: Code = { id: uid('c'), name, color, description, parentId, order, updatedAt: new Date().toISOString() };
+      // The file's GUID stays the code's identity (once per file; a repeated one gets a new GUID later).
+      if (isGuid(guid) && !byGuid.has(guid)) code.guid = guid;
       codes.push(code);
-      byGuid.set(el.getAttribute('guid') ?? '', code);
+      byGuid.set(guid, code);
       walk(children(el, 'Code'), code.id, color);
     }
   };

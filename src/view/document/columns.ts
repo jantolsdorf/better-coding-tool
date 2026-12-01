@@ -4,19 +4,23 @@
 import {
   acceptAllSegments,
   acceptSegment,
+  applyConsolidationInteractive,
   discardConsolidationInteractive,
-  finishConsolidationInteractive,
   moveColumn,
+  rejectSegment,
+  resumeConsolidation,
   setColumnWidth,
+  showConsolidationHistory,
+  undoDecision,
 } from '../../controller/comparison';
 import { challengeInteractive } from '../../controller/challenges';
 import { removeSegment } from '../../controller/coding';
 import { editMemo, removeMemo } from '../../controller/memos';
 import { findChallenge } from '../../model/challenges';
 import { codePathParts } from '../../model/codes';
-import { compareCodings, isConsolidated, segmentKey, type SegmentAgreement } from '../../model/consolidation';
+import { compareCodings, decisionOf, isConsolidated, isFromConsolidation, segmentKey, type SegmentAgreement } from '../../model/consolidation';
 import { currentDoc } from '../../model/documents';
-import { activeLayer, consolidationOf } from '../../model/layers';
+import { activeConsolidation, activeLayer } from '../../model/layers';
 import { lineLabel } from '../../model/lines';
 import { project, ui } from '../../model/state';
 import { columnKeysInOrder, comparedColumns, memoColumns, tableColumns, TEXT_KEY } from '../../model/table';
@@ -60,7 +64,7 @@ export function buildColumns(doc: Doc) {
         h('span', { class: 'grip' }, '⋮⋮'),
         h('span', { class: 'col-name' }, col.name),
         h('span', { class: 'badge' }, String(segs.length)),
-        ...columnActions(doc, col, segs, codes),
+        ...columnActions(col, segs, codes),
       ),
       body,
       h('div', { class: 'col-resizer', title: 'Drag to resize' }),
@@ -81,41 +85,27 @@ export function buildColumns(doc: Doc) {
   gridEl.querySelector('.text-col')!.classList.toggle('pinned', keys[0] === TEXT_KEY);
 }
 
-function columnActions(doc: Doc, col: TableColumn, segs: Segment[], codes: Map<string, Code>): HTMLElement[] {
-  if (!consolidationOf(doc.id)) return [];
-  if (col.kind === 'consolidated') {
-    return [
-      h(
-        'button',
-        {
-          class: 'icon-btn head-btn',
-          title: 'Finish: make the consolidated coding your coding of this document',
-          onClick: () => finishConsolidationInteractive(doc),
-        },
-        '✓ Finish',
-      ),
-      h(
-        'button',
-        {
-          class: 'icon-btn head-btn',
-          title: 'Discard the consolidated coding of this document',
-          onClick: () => discardConsolidationInteractive(doc),
-        },
-        '✕',
-      ),
-    ];
+function columnActions(col: TableColumn, segs: Segment[], codes: Map<string, Code>): HTMLElement[] {
+  const active = activeConsolidation();
+  const x = col.kind === 'consolidated' ? project.externalCodings.find((e) => e.id === col.key) : undefined;
+  const btn = (label: string, title: string, fn: () => void) => h('button', { class: 'icon-btn head-btn', title, onClick: fn }, label);
+  if (x) {
+    if (x !== active) {
+      return [btn('▶ Continue', `Continue consolidating into “${x.coderName}”`, () => resumeConsolidation(x)), btn('✕', 'Discard this consolidation', () => discardConsolidationInteractive(x))];
+    }
+    return [btn('Apply…', 'Give the consolidated coding to coders: replace their coding or add to it', () => applyConsolidationInteractive(x)), btn('History', 'Every accept and reject, with notes', () => showConsolidationHistory(x))];
   }
-  return [
-    h(
-      'button',
-      {
-        class: 'icon-btn head-btn',
-        title: `Accept all of ${col.name}’s segments in this document into the consolidated coding`,
-        onClick: () => acceptAllSegments(col, segs, codes),
-      },
-      '⇉ All',
-    ),
-  ];
+  if (!isInvolved(col)) return [];
+  return [btn('⇉ All', `Accept all of ${col.name}’s undecided segments in this document into the consolidation`, () => acceptAllSegments(col, segs, codes))];
+}
+
+/** Whether a column belongs to a coder whose coding the active consolidation is built from. */
+const isInvolved = (col: TableColumn) => !!activeConsolidation()?.consolidation?.coders.some((c) => c.key === col.key);
+
+/** Whether a column is the active coding (yours, or the consolidation being coded into): its segments can be edited. */
+function isActiveColumn(col: TableColumn): boolean {
+  const layer = activeLayer();
+  return layer === 'consolidated' ? col.key === activeConsolidation()?.id : col.kind === 'mine';
 }
 
 /** Columns are reordered by dragging their header. */
@@ -208,8 +198,8 @@ export function layoutColumns() {
   if (!doc) return;
   const keys = columnKeysInOrder();
   const textAt = keys.indexOf(TEXT_KEY);
-  // While consolidating, each segment shows whether the other shown coders agree with it.
-  const agreement = consolidationOf(doc.id) ? compareCodings(doc, comparedColumns(columns.map((c) => c.col))) : new Map<string, SegmentAgreement>();
+  // While consolidating, each segment of an involved coder shows whether the other shown involved coders agree with it.
+  const agreement = activeConsolidation() ? compareCodings(doc, comparedColumns(columns.map((c) => c.col))) : new Map<string, SegmentAgreement>();
   for (const col of columns) {
     // Mirror everything when the column is left of the text, so brackets still open towards it.
     const textOnLeft = keys.indexOf(col.col.key) > textAt;
@@ -296,7 +286,12 @@ function codeMark(
   // Your challenge of another coder's code, if any.
   const challenge = col.col.kind === 'external' && code ? findChallenge(col.col.name, s, code, col.col.codes) : undefined;
   const challengeNote = challenge ? `\n⚑ You challenged this code: ${challenge.comment}` : '';
-  const title = `${name} · ${lineLabelText}${from}${by}${agree ? `\n${agreementNote(agree)}` : ''}${challengeNote}\n\n${excerpt}`;
+  // While consolidating: what was decided on this segment of an involved coder.
+  const decision = isInvolved(col.col) ? decisionOf(col.col.key, s.id) : undefined;
+  const decisionNote = decision
+    ? `\n${decision.status === 'accepted' ? '✓ Accepted' : '✕ Rejected'} by ${decision.by}, ${new Date(decision.at).toLocaleString()}${decision.note ? `: ${decision.note}` : ''}`
+    : '';
+  const title = `${name} · ${lineLabelText}${from}${by}${agree ? `\n${agreementNote(agree)}` : ''}${decisionNote}${challengeNote}\n\n${excerpt}`;
   const near = textOnLeft ? 'left' : 'right';
   const far = textOnLeft ? 'right' : 'left';
 
@@ -324,7 +319,7 @@ function codeMark(
   const label = h(
     'div',
     {
-      class: `code-label ${near}` + (agree ? ` agree-${agree.status}` : '') + (challenge ? ' challenged' : ''),
+      class: `code-label ${near}` + (agree ? ` agree-${agree.status}` : '') + (challenge ? ' challenged' : '') + (decision ? ` decided-${decision.status}` : ''),
       title,
       style: { top: `${labelTop}px`, [near]: `${labelStart}px`, [far]: '4px' },
     },
@@ -336,7 +331,7 @@ function codeMark(
   label.style.setProperty('--code-color', color);
 
   // The clicked ("active") segment of the active coding stays highlighted.
-  if (col.col.kind === activeLayer()) {
+  if (isActiveColumn(col.col)) {
     for (const el of [brace, label, path]) el.setAttribute('data-seg', s.id);
     if (s.id === activeSegment()) for (const el of [brace, label, path]) el.classList.add('active');
   }
@@ -348,7 +343,7 @@ function codeMark(
   };
   const select = () => {
     focusSegment(s.start, s.end);
-    if (col.col.kind === activeLayer()) {
+    if (isActiveColumn(col.col)) {
       document.dispatchEvent(new CustomEvent('bct:segment-selected', { detail: s.id }));
       // Pins at both ends let you move the segment's boundaries.
       pinSegment(s.id);
@@ -507,8 +502,8 @@ function boxActions(col: Column, s: Segment, code: Code | undefined): HTMLElemen
       },
       label,
     );
-  const consolidating = !!consolidationOf(s.docId);
-  if (kind === 'consolidated' || (kind === 'mine' && !consolidating)) {
+  const involved = isInvolved(col.col);
+  if (!involved && isActiveColumn(col.col)) {
     return h(
       'span',
       { class: 'stripe-actions' },
@@ -518,11 +513,22 @@ function boxActions(col: Column, s: Segment, code: Code | undefined): HTMLElemen
   if (!code) return null;
   const parts: HTMLElement[] = [];
   let always = false;
-  if (consolidating) {
-    if (isConsolidated(s, codePathParts(code, col.col.codes))) {
-      always = true;
-      parts.push(h('span', { class: 'stripe-ok', title: 'Already in the consolidated coding' }, '✓'));
-    } else parts.push(btn('＋', 'Accept into the consolidated coding', () => acceptSegment(col.col, s, code)));
+  if (involved && isFromConsolidation(s)) {
+    always = true;
+    parts.push(h('span', { class: 'stripe-ok', title: 'From this consolidation (applied to this coder)' }, '⇐'));
+  } else if (involved) {
+    // Accept (＋) or reject (✕); once decided, the mark shows the decision and takes it back on click.
+    const decision = decisionOf(col.col.key, s.id);
+    always = !!decision;
+    if (decision?.status === 'accepted') parts.push(btn(h('span', { class: 'decision accepted' }, '✓'), 'Accepted · click to make it undecided again (it stays in the consolidation)', () => undoDecision(col.col, s)));
+    else if (decision?.status === 'rejected') parts.push(btn(h('span', { class: 'decision rejected' }, '✕'), 'Rejected · click to make it undecided again', () => undoDecision(col.col, s)));
+    else {
+      const covered = isConsolidated(s, codePathParts(code, col.col.codes));
+      parts.push(
+        btn('＋', covered ? 'Accept (the consolidation already covers this passage with this code)' : 'Accept into the consolidation', () => acceptSegment(col.col, s, code)),
+        btn('✕', 'Reject (not added; recorded in the history)', () => rejectSegment(col.col, s, code)),
+      );
+    }
   }
   // Challenge mode: another coder's code can be challenged with a comment.
   if (kind === 'external' && ui.challengeMode) {

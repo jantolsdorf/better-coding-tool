@@ -1,8 +1,11 @@
 // Creating and validating projects (e.g. from files or local storage).
 
 import { ensureCodeOrder } from './codeOrder';
+import { ensureGuids } from './guids';
 import { now, uid } from './util';
-import type { Challenge, Code, CodeSet, Doc, ExternalCoding, Folder, Memo, Project, Segment } from './types';
+import type { Application, Challenge, Code, CodeSet, ConsolidationInfo, Decision, Doc, ExternalCoding, Folder, Memo, Project, Segment } from './types';
+
+const arr = <T>(x: unknown): T[] => (Array.isArray(x) ? (x as T[]) : []);
 
 export function emptyProject(coderName = ''): Project {
   return {
@@ -15,7 +18,6 @@ export function emptyProject(coderName = ''): Project {
     segments: [],
     memos: [],
     externalCodings: [],
-    consolidations: {},
     challenges: [],
   };
 }
@@ -25,7 +27,6 @@ export function parseProject(data: unknown): Project {
   if (!data || typeof data !== 'object') throw new Error('The file does not contain a project.');
   const d = data as Record<string, unknown>;
   if (d.format !== 'bct-project') throw new Error('This file is not a Better Coding Tool export.');
-  const arr = <T>(x: unknown): T[] => (Array.isArray(x) ? (x as T[]) : []);
   // A passage of a document: [start, end) with start < end.
   const validRange = (r: { docId: unknown; start: unknown; end: unknown } | null) =>
     !!r && typeof r.docId === 'string' && Number.isInteger(r.start) && Number.isInteger(r.end) && (r.start as number) >= 0 && (r.end as number) > (r.start as number);
@@ -36,6 +37,7 @@ export function parseProject(data: unknown): Project {
     codes: arr<Code>(x.codes),
     segments: arr<Segment>(x.segments).filter(validSegment),
     memos: arr<Memo>(x.memos).filter(validMemo),
+    consolidation: parseConsolidationInfo(x.consolidation),
   }));
   const codes = arr<Code>(d.codes);
   // Projects from before custom ordering get positions (alphabetical per level).
@@ -51,7 +53,6 @@ export function parseProject(data: unknown): Project {
     segments: arr<Segment>(d.segments).filter(validSegment),
     memos: arr<Memo>(d.memos).filter(validMemo),
     externalCodings,
-    consolidations: parseConsolidations(d, validSegment),
     myColumnId: typeof d.myColumnId === 'string' ? d.myColumnId : undefined,
     challenges: arr<Challenge>(d.challenges).filter(
       (c) => validRange(c) && typeof c.coderName === 'string' && typeof c.comment === 'string' && Array.isArray(c.codePath),
@@ -62,6 +63,8 @@ export function parseProject(data: unknown): Project {
       .map((s) => ({ id: s.id, name: s.name, codeIds: [...new Set(arr<string>(s.codeIds))].filter((id) => codes.some((c) => c.id === id)) })),
   };
   splitByAuthor(result);
+  migrateConsolidations(result, parseConsolidations(d, validSegment));
+  ensureGuids(result);
   return result;
 }
 
@@ -93,7 +96,47 @@ function splitByAuthor(p: Project) {
   }
 }
 
-/** Per-document consolidations; older files had one project-wide list, which is split by document. */
+/** Per-document consolidations of older versions (see migrateConsolidations); even older files had one project-wide list. */
+/** A consolidation's record, with every list present (undefined if `v` is none). */
+function parseConsolidationInfo(v: unknown): ConsolidationInfo | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const c = v as Partial<ConsolidationInfo>;
+  return {
+    coders: arr<{ key: string; name: string }>(c.coders).filter((x) => typeof x?.key === 'string'),
+    done: arr<string>(c.done).filter((x) => typeof x === 'string'),
+    decisions: arr<Decision>(c.decisions).filter((x) => typeof x?.segmentId === 'string' && typeof x.coderKey === 'string'),
+    applied: arr<Application>(c.applied),
+    createdAt: typeof c.createdAt === 'string' ? c.createdAt : now(),
+  };
+}
+
+/**
+ * Older versions consolidated each document on its own, in your codebook. Those consolidated
+ * codings become one consolidation coder of you and all other coders, with a copy of your codebook.
+ */
+function migrateConsolidations(p: Project, old: Record<string, Segment[]>) {
+  const docIds = Object.keys(old).filter((id) => p.docs.some((doc) => doc.id === id));
+  if (!docIds.length) return;
+  const used = new Set([p.coderName, ...p.externalCodings.map((x) => x.coderName)]);
+  let name = 'Consolidated (earlier)';
+  for (let n = 2; used.has(name); n++) name = `Consolidated (earlier, ${n})`;
+  p.externalCodings.push({
+    id: uid('x'),
+    coderName: name,
+    codes: p.codes.map((c) => ({ ...c })),
+    segments: docIds.flatMap((id) => old[id]),
+    memos: [],
+    importedAt: now(),
+    consolidation: {
+      coders: [{ key: 'me', name: p.coderName || 'You' }, ...p.externalCodings.filter((x) => !x.consolidation).map((x) => ({ key: x.id, name: x.coderName }))],
+      done: [],
+      decisions: [],
+      applied: [],
+      createdAt: now(),
+    },
+  });
+}
+
 function parseConsolidations(d: Record<string, unknown>, valid: (s: Segment) => boolean): Record<string, Segment[]> {
   const out: Record<string, Segment[]> = {};
   if (d.consolidations && typeof d.consolidations === 'object' && !Array.isArray(d.consolidations)) {

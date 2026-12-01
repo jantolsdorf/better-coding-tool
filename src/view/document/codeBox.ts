@@ -16,7 +16,7 @@ import {
   splitCodePath,
 } from '../../model/codes';
 import { currentDoc } from '../../model/documents';
-import { activeLayer, consolidationOf } from '../../model/layers';
+import { activeConsolidation, activeLayer } from '../../model/layers';
 import { lineLabel } from '../../model/lines';
 import { project, ui } from '../../model/state';
 import type { Code, Doc } from '../../model/types';
@@ -384,7 +384,8 @@ function renderHint() {
 function renderTarget() {
   const p = popup;
   if (!p) return;
-  if (!consolidationOf(p.docId)) return p.target.replaceChildren();
+  const cons = activeConsolidation();
+  if (!cons) return p.target.replaceChildren();
   const option = (value: 'mine' | 'consolidated', label: string) =>
     h(
       'button',
@@ -400,7 +401,7 @@ function renderTarget() {
     );
   p.target.replaceChildren(
     h('span', { class: 'muted' }, 'Code into'),
-    option('consolidated', 'Consolidated'),
+    option('consolidated', cons.coderName),
     option('mine', project.coderName || 'Your coding'),
   );
 }

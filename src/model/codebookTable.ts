@@ -182,13 +182,10 @@ export function copyCode(fromId: string, name: string, parentId: string | null):
   // The subtree as it is before copying (the copy may go into it).
   const subtree = new Set(subtreeIds(fromId));
   const copyOne = (from: Code, copyName: string, parent: string | null): Code => {
-    const code: Code = { ...from, id: uid('c'), name: copyName.trim(), parentId: parent, order: nextOrder(parent), updatedAt: now() };
+    // A new code, so it gets its own GUID (on commit).
+    const code: Code = { ...from, id: uid('c'), guid: undefined, name: copyName.trim(), parentId: parent, order: nextOrder(parent), updatedAt: now() };
     project.codes.push(code);
     for (const s of project.segments.filter((x) => x.codeId === from.id)) project.segments.push({ ...s, id: uid('s'), codeId: code.id });
-    for (const [docId, list] of Object.entries(project.consolidations)) {
-      const copies = list.filter((x) => x.codeId === from.id).map((x) => ({ ...x, id: uid('s'), codeId: code.id }));
-      if (copies.length) project.consolidations[docId] = [...list, ...copies];
-    }
     for (const child of project.codes.filter((c) => c.parentId === from.id && subtree.has(c.id))) copyOne(child, child.name, code.id);
     return code;
   };

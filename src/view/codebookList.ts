@@ -16,6 +16,7 @@ import {
   recolorCode,
   recolorCodesTo,
   setCodeCollapsed,
+  setCodeDocScope,
 } from '../controller/codes';
 import { byOrder } from '../model/codeOrder';
 import {
@@ -24,6 +25,7 @@ import {
   codeChain,
   codePath,
   codePathParts,
+  codeScopeDocIds,
   codesInTreeOrder,
   isCodeInSubtree,
   lastEditedByCode,
@@ -31,6 +33,7 @@ import {
   segmentCounts,
   subtreeOf,
 } from '../model/codes';
+import { docsInTreeOrder, folderPath } from '../model/documents';
 import { commitUI, project, ui } from '../model/state';
 import type { Code } from '../model/types';
 import { byName } from '../model/util';
@@ -176,34 +179,63 @@ export function renderCodebook(container: HTMLElement) {
   };
   project.codes.forEach((c) => subtreeRecent(c.id));
 
+  const scope = codeScopeDocIds();
+  const counts = segmentCounts(scope);
+  const notice = scopeNotice(scope);
   const matches = new Set<string>();
   let visible: Set<string> | null = null;
-  if (filterText) {
+  if (filterText || ui.codeOnlyCoded) {
     visible = new Set();
     const isPath = /[>›]/.test(filterText);
     for (const c of project.codes) {
       const inDescription = ui.codeFilterDescriptions && !isPath && (c.description ?? '').toLowerCase().includes(filterText);
-      if (matchesCodeQuery(c, filterText) || inDescription) matches.add(c.id);
+      if (!filterText || matchesCodeQuery(c, filterText) || inDescription) matches.add(c.id);
     }
     // Optionally, every subcode of a matching code counts as a match too.
-    if (ui.codeFilterSubcodes) {
+    if (filterText && ui.codeFilterSubcodes) {
       const direct = [...matches];
       for (const c of project.codes) if (direct.some((id) => isCodeInSubtree(c.id, id))) matches.add(c.id);
     }
+    // Only coded codes: those with segments in the chosen documents.
+    if (ui.codeOnlyCoded) for (const id of [...matches]) if (!counts.get(id)) matches.delete(id);
     // Parents of matches stay visible for context.
     for (const id of matches) {
       for (let p = codeById(id), d = 0; p && d < 100; p = p.parentId ? codeById(p.parentId) : undefined, d++) visible.add(p.id);
     }
     if (!matches.size) {
-      container.replaceChildren(h('p', { class: 'muted pad' }, `No codes match “${filterText}”.`));
+      const why = filterText
+        ? `No ${ui.codeOnlyCoded ? 'coded ' : ''}codes match “${filterText}”.`
+        : `No codes are coded in ${scopeLabel(scope)}.`;
+      container.replaceChildren(...(notice ? [notice] : []), h('p', { class: 'muted pad' }, why));
       return;
     }
   }
 
-  const state: ListState = { counts: segmentCounts(), recent, visible, matches };
+  const state: ListState = { counts, recent, visible, matches };
   const rows = ui.codeView === 'path' ? pathRows(state, edited) : codeRows(null, 0, state);
   selection.order = rows.map((r) => r.dataset.id!);
-  container.replaceChildren(...(selection.active ? [selectionBar()] : []), ...rows, setsSection());
+  container.replaceChildren(...(notice ? [notice] : []), ...(selection.active ? [selectionBar()] : []), ...rows, setsSection());
+}
+
+/** "the open document", "3 documents", …: the documents the counts cover. */
+function scopeLabel(scope: Set<string> | null): string {
+  if (!scope) return 'any document';
+  if (ui.codeDocScope === 'open') return scope.size ? 'the open document' : 'the open document (none is open)';
+  if (scope.size === 1) return `“${project.docs.find((d) => scope.has(d.id))?.name}”`;
+  return `${scope.size} chosen documents`;
+}
+
+/** A line above the codes while the counts cover only some documents, with a way back to all. */
+function scopeNotice(scope: Set<string> | null): HTMLElement | null {
+  if (!scope && !ui.codeOnlyCoded) return null;
+  const what = ui.codeOnlyCoded ? 'Only codes coded in' : 'Counting segments in';
+  return h(
+    'div',
+    { class: 'code-scope-notice', title: 'Change this in the filter options (⋯)' },
+    h('i', { class: 'fa-solid fa-filter', 'aria-hidden': 'true' }),
+    h('span', { class: 'grow' }, `${what} ${scopeLabel(scope)}`),
+    h('button', { type: 'button', class: 'link-btn', onClick: () => setCodeDocScope({ codeDocScope: 'all', codeOnlyCoded: false }) }, 'Show all'),
+  );
 }
 
 // ---------- code sets (at the end of the codebook) ----------
@@ -587,4 +619,83 @@ function makeReorderTarget(row: HTMLElement, c: Code) {
     clear();
     placeCodesAt(ids, c.id, after);
   });
+}
+// ---------- documents filter (in the filter options menu) ----------
+
+/**
+ * The documents part of the filter options: whether the counts cover all documents, the open
+ * one or chosen ones, and whether only codes coded there are shown.
+ */
+export function renderDocScope(el: HTMLElement) {
+  const docs = docsInTreeOrder();
+  const chosen = new Set(ui.codeDocIds.filter((id) => docs.some((d) => d.id === id)));
+  const radio = (value: typeof ui.codeDocScope, label: string, title: string) =>
+    h(
+      'label',
+      { class: 'view-item', title },
+      h('input', {
+        type: 'radio',
+        name: 'code-doc-scope',
+        checked: ui.codeDocScope === value,
+        onChange: () =>
+          setCodeDocScope({
+            codeDocScope: value,
+            // Choosing documents starts with the open one.
+            ...(value === 'chosen' && !chosen.size && ui.selectedDocId ? { codeDocIds: [ui.selectedDocId] } : {}),
+          }),
+      }),
+      h('span', { class: 'grow' }, label),
+    );
+  const list =
+    ui.codeDocScope === 'chosen'
+      ? h(
+          'div',
+          { class: 'filter-docs' },
+          ...docs.map((d) => {
+            const path = folderPath(d.folderId);
+            return h(
+              'label',
+              { class: 'view-item', title: path ? `${path} / ${d.name}` : d.name },
+              h('input', {
+                type: 'checkbox',
+                checked: chosen.has(d.id),
+                onChange: (e: Event) => {
+                  if ((e.target as HTMLInputElement).checked) chosen.add(d.id);
+                  else chosen.delete(d.id);
+                  setCodeDocScope({ codeDocIds: docs.filter((x) => chosen.has(x.id)).map((x) => x.id) });
+                },
+              }),
+              h('span', { class: 'grow filter-doc-name' }, d.name),
+            );
+          }),
+        )
+      : null;
+  const all =
+    ui.codeDocScope === 'chosen' && docs.length > 1
+      ? h(
+          'div',
+          { class: 'filter-docs-quick' },
+          h('button', { type: 'button', class: 'btn small', onClick: () => setCodeDocScope({ codeDocIds: docs.map((d) => d.id) }) }, 'All'),
+          h('button', { type: 'button', class: 'btn small', onClick: () => setCodeDocScope({ codeDocIds: [] }) }, 'None'),
+        )
+      : null;
+  // Keep the list's scroll position when it is drawn again after ticking a document.
+  const scrollTop = el.querySelector('.filter-docs')?.scrollTop ?? 0;
+  const parts: (HTMLElement | null)[] = [
+    h('div', { class: 'view-title' }, 'Coded in'),
+    radio('all', 'All documents', 'Count coded segments in all documents'),
+    radio('open', 'Open document', 'Count coded segments in the open document only (follows the document you open)'),
+    radio('chosen', 'Chosen documents…', 'Count coded segments in the documents ticked below'),
+    all,
+    list,
+    h(
+      'label',
+      { class: 'view-item', title: 'Hide codes without coded segments in these documents (their parent codes stay for context)' },
+      h('input', { type: 'checkbox', checked: ui.codeOnlyCoded, onChange: (e: Event) => setCodeDocScope({ codeOnlyCoded: (e.target as HTMLInputElement).checked }) }),
+      h('span', { class: 'grow' }, 'Only show coded codes'),
+    ),
+  ];
+  el.replaceChildren(...parts.filter((x): x is HTMLElement => !!x));
+  const listEl = el.querySelector('.filter-docs');
+  if (listEl) listEl.scrollTop = scrollTop;
 }

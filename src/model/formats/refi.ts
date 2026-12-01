@@ -8,8 +8,8 @@ import { docsInTreeOrder, folderChain, normalizeText } from '../documents';
 import { emptyProject } from '../parse';
 import { project } from '../state';
 import type { Code, Doc, ExternalCoding, Folder, Project, Segment } from '../types';
-import { uid } from '../util';
-import { attr, byLocal, children, codeXml, parseCodes, uuid, type ExportCode } from './refiCodebook';
+import { isGuid, uid } from '../util';
+import { attr, byLocal, children, codeXml, exportGuid, parseCodes, uuid, type ExportCode } from './refiCodebook';
 
 const NS = 'urn:QDA-XML:project:1.0';
 
@@ -39,7 +39,10 @@ export function buildQdpx() {
   const users = [{ guid: uuid(), name: project.coderName || 'Coder', codes: project.codes, segments: project.segments }];
   for (const x of project.externalCodings) users.push({ guid: uuid(), name: x.coderName, codes: x.codes, segments: x.segments });
 
-  // One codebook for everyone, keyed by lower-cased path.
+  // GUIDs written for codes and documents: their stored, stable ones (unique within the file).
+  const used = new Set<string>();
+  // One codebook for everyone, keyed by lower-cased path. A code takes the GUID of the first
+  // codebook that has it (yours first).
   const roots: ExportCode[] = [];
   const byPath = new Map<string, ExportCode>();
   const nodeFor = (path: string[], source?: Code): ExportCode => {
@@ -49,7 +52,7 @@ export function buildQdpx() {
       const key = path.slice(0, i + 1).join('\u0000').toLowerCase();
       node = byPath.get(key);
       if (!node) {
-        node = { guid: uuid(), name: path[i], color: source?.color ?? '#9ca3af', children: [] };
+        node = { guid: exportGuid(i === path.length - 1 ? source?.guid : undefined, used), name: path[i], color: source?.color ?? '#9ca3af', children: [] };
         byPath.set(key, node);
         siblings.push(node);
       }
@@ -66,7 +69,7 @@ export function buildQdpx() {
   const files: Record<string, Uint8Array> = {};
   const docGuid = new Map<string, string>();
   const sources = docsInTreeOrder().map((doc) => {
-    const guid = uuid();
+    const guid = exportGuid(doc.guid, used);
     docGuid.set(doc.id, guid);
     files[`sources/${guid}.txt`] = strToU8(doc.content);
     const cp = codePointIndex(doc.content);
@@ -196,6 +199,9 @@ export function parseQdpx(bytes: Uint8Array): ParsedQdpx {
     const toOffset = offsetMapper(raw.replace(/^﻿/, ''));
     const name = src.getAttribute('name') || 'Untitled';
     const d: Doc = { id: uid('d'), name: /\.\w+$/.test(name) ? name : `${name}.txt`, folderId: null, content, addedAt: src.getAttribute('creationDateTime') || new Date().toISOString() };
+    // The file's GUID stays the document's identity.
+    const srcGuid = src.getAttribute('guid');
+    if (isGuid(srcGuid) && !docs.some((x) => x.guid === srcGuid)) d.guid = srcGuid;
     docs.push(d);
     docByGuid.set(src.getAttribute('guid') ?? '', d);
 

@@ -20,7 +20,9 @@ import {
   toggleAllFoldersCollapsed,
   type TreeItem,
 } from '../controller/documents';
+import { isDocDone } from '../model/consolidation';
 import { folderChain, folderContents } from '../model/documents';
+import { activeConsolidation } from '../model/layers';
 import { project, ui } from '../model/state';
 import type { Doc, Folder } from '../model/types';
 import { byName } from '../model/util';
@@ -207,7 +209,7 @@ function docRow(d: Doc, depth: number) {
     h('span', { class: 'caret' }),
     h('span', { class: 'tree-icon' }, '📄'),
     h('span', { class: 'tree-name' }, d.name),
-    project.consolidations[d.id] ? h('span', { class: 'badge ok', title: 'Consolidation in progress' }, 'consolidating') : null,
+    consolidationBadge(d.id),
     count ? h('span', { class: 'badge accent', title: 'Coded segments' }, String(count)) : null,
     h(
       'span',
@@ -252,4 +254,13 @@ function makeDropTarget(el: HTMLElement, folderId: string | null) {
     }
     else if (e.dataTransfer?.files.length) await addTextFiles([...e.dataTransfer.files], folderId);
   });
+}
+
+/** While consolidating: whether a document is marked done, or has consolidated coding already. */
+function consolidationBadge(docId: string): HTMLElement | null {
+  const x = activeConsolidation();
+  if (!x) return null;
+  if (isDocDone(docId, x)) return h('span', { class: 'badge ok', title: `Marked done in “${x.coderName}”` }, '✓ done');
+  if (x.segments.some((s) => s.docId === docId)) return h('span', { class: 'badge', title: `Consolidation of this document in progress (“${x.coderName}”)` }, 'consolidating');
+  return null;
 }

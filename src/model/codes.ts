@@ -5,9 +5,9 @@
 
 import { byOrder } from './codeOrder';
 import { getDoc } from './documents';
-import { layerSegments } from './layers';
+import { activeLayer, layerCodes, layerSegments } from './layers';
 import { addOrMerge } from './segmentOps';
-import { commit, project } from './state';
+import { commit, project, ui } from './state';
 import type { Code, Segment } from './types';
 import { now, PALETTE, uid } from './util';
 
@@ -118,10 +118,32 @@ export function nextColor(): string {
   return PALETTE.find((c) => !used.has(c)) ?? PALETTE[project.codes.length % PALETTE.length];
 }
 
-/** Segments per code in the active coding (yours, or the consolidated one while consolidating into it). */
-export function segmentCounts(): Map<string, number> {
+/**
+ * The documents the codebook's counts cover (see UIState.codeDocScope): null for all. The open
+ * document without one open, and chosen documents that no longer exist, count as none.
+ */
+export function codeScopeDocIds(): Set<string> | null {
+  if (ui.codeDocScope === 'open') return new Set(getDoc(ui.selectedDocId) ? [ui.selectedDocId!] : []);
+  if (ui.codeDocScope === 'chosen') return new Set(ui.codeDocIds.filter((id) => getDoc(id)));
+  return null;
+}
+
+/**
+ * Segments per code (by your code ids) in the active coding: yours, or the consolidation while
+ * consolidating into it (its codes are matched to yours by path). Only in `docIds`, if given.
+ */
+export function segmentCounts(docIds: Set<string> | null = null): Map<string, number> {
   const m = new Map<string, number>();
-  for (const s of layerSegments()) m.set(s.codeId, (m.get(s.codeId) ?? 0) + 1);
+  const toMine = new Map<string, string | undefined>();
+  if (activeLayer() === 'consolidated') {
+    const codes = layerCodes();
+    for (const c of codes) toMine.set(c.id, findCodeByPath(codePathParts(c, codes))?.id);
+  }
+  for (const s of layerSegments()) {
+    if (docIds && !docIds.has(s.docId)) continue;
+    const id = toMine.size ? toMine.get(s.codeId) : s.codeId;
+    if (id) m.set(id, (m.get(id) ?? 0) + 1);
+  }
   return m;
 }
 
@@ -207,16 +229,12 @@ export function removeCode(id: string) {
   project.codes = project.codes.filter((c) => c.id !== id);
   project.segments = project.segments.filter((s) => s.codeId !== id);
   for (const set of project.codeSets ?? []) set.codeIds = set.codeIds.filter((x) => x !== id);
-  for (const [docId, list] of Object.entries(project.consolidations)) {
-    project.consolidations[docId] = list.filter((s) => s.codeId !== id);
-  }
 }
 
-/** Deletes every code, and with them your coded segments and all consolidated segments. Memos and other coders' coding stay. */
+/** Deletes every code, and with them your coded segments. Memos, other coders' coding and consolidations (own codebooks) stay. */
 export function deleteAllCodes() {
   project.codes = [];
   project.segments = [];
-  for (const docId of Object.keys(project.consolidations)) project.consolidations[docId] = [];
   commit();
 }
 
@@ -244,7 +262,6 @@ function mergeOne(fromId: string, intoId: string) {
   const from = codeById(fromId);
   if (!from || fromId === intoId || !codeById(intoId)) return;
   mergeIn(project.segments, fromId, intoId);
-  for (const list of Object.values(project.consolidations)) mergeIn(list, fromId, intoId);
   for (const c of project.codes) {
     // If a code is merged into its own subcode, that subcode takes the merged code's place.
     if (c.parentId === fromId) c.parentId = c.id === intoId ? (from.parentId ?? null) : intoId;

@@ -4,8 +4,7 @@
 
 import './pins.css';
 import { resizeSegmentTo } from '../../controller/coding';
-import { codeById } from '../../model/codes';
-import { layerSegments } from '../../model/layers';
+import { layerCodes, layerSegments } from '../../model/layers';
 import { h, hexToRgba } from '../dom';
 import { onEveryDocument } from '../windows';
 import { gridEl, pointToOffset, rangeFor, renderedContent, renderedDocId, setNamedHighlight, textBody } from './textView';
@@ -85,7 +84,7 @@ export function pinSegment(segmentId: string) {
   const seg = layerSegments().find((s) => s.id === segmentId);
   if (!seg) return hidePins();
   showPins(seg.start, seg.end, {
-    color: codeById(seg.codeId)?.color,
+    color: layerCodes().find((c) => c.id === seg.codeId)?.color,
     onCommit: (start, end) => {
       resizeSegmentTo(segmentId, start, end);
       // Show the segment as it is now (it may have joined an overlapping one with the same code).

@@ -1,6 +1,7 @@
 // The application state: the project (documents, codes, coding) and the view state (UIState),
 // their persistence in local storage, change notification, and undo/redo.
 
+import { ensureGuids } from './guids';
 import { emptyProject, parseProject } from './parse';
 import type { Project, UIState } from './types';
 
@@ -35,12 +36,16 @@ function loadUI(): UIState {
     codeView: 'tree',
     codeFilterSubcodes: true,
     codeFilterDescriptions: true,
+    codeDocScope: 'all',
+    codeDocIds: [],
+    codeOnlyCoded: false,
     theme: 'auto',
     panelFlex: null,
     mainOrder: ['sidebar', 'viewer', 'segments'],
     sidebarWidth: null,
     segmentsWidth: null,
     codeTarget: 'mine',
+    consolidationId: null,
     codeBoxHelp: false,
     textZoom: 1,
     codeBoxSubcodes: false,
@@ -148,6 +153,8 @@ export function saveUI() {
 
 /** Persist the project (recording an undo step if it changed) and re-render. */
 export function commit() {
+  // New codes and documents get their GUID here, once (they keep it from then on).
+  ensureGuids(project);
   const json = JSON.stringify(project);
   if (json !== lastJson) {
     undoStack.push(lastJson);

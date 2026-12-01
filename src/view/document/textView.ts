@@ -1,8 +1,7 @@
 // The text of the open document: rendering it line by line, converting between text offsets
 // and DOM positions, and colored highlights.
 
-import { codeById } from '../../model/codes';
-import { layerSegments } from '../../model/layers';
+import { layerCodes, layerSegments } from '../../model/layers';
 import { lineOf, lineStartsOf } from '../../model/lines';
 import { ui } from '../../model/state';
 import { memoColumns, TEXT_KEY } from '../../model/table';
@@ -153,8 +152,9 @@ export function applyHighlights(doc: Doc | null) {
     byCode.get(s.codeId)!.push(rangeFor(s.start, s.end));
   }
   let css = '';
+  const codes = layerCodes();
   [...byCode].forEach(([codeId, ranges], i) => {
-    const code = codeById(codeId);
+    const code = codes.find((c) => c.id === codeId);
     if (!code) return;
     const name = `qc-code-${i}`;
     registry().set(name, newHighlight(...ranges));

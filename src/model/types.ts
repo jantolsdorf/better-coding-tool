@@ -11,6 +11,11 @@ export interface Doc {
   /** Normalized text (\n line endings). Segment offsets index into this string. */
   content: string;
   addedAt: string;
+  /**
+   * Stable REFI-QDA identifier: kept from an imported file, otherwise created once (see guids.ts),
+   * and written as the element's GUID on every export, so other programs can recognise it again.
+   */
+  guid?: string;
 }
 
 export interface Code {
@@ -24,6 +29,11 @@ export interface Code {
   updatedAt?: string;
   /** Position among its sibling codes for the custom order (0 = first). */
   order?: number;
+  /**
+   * Stable REFI-QDA identifier: kept from an imported file, otherwise created once (see guids.ts),
+   * and written as the element's GUID on every export, so other programs can recognise it again.
+   */
+  guid?: string;
 }
 
 export interface Segment {
@@ -70,6 +80,54 @@ export interface ExternalCoding {
   /** Their memos (read-only here). */
   memos: Memo[];
   importedAt: string;
+  /**
+   * Set when this coder is a consolidation: the agreed coding built from the involved coders'
+   * codings (in its own codebook), with the record of what was accepted and rejected.
+   */
+  consolidation?: ConsolidationInfo;
+}
+
+/** What a consolidated coding is built from, and its history. */
+export interface ConsolidationInfo {
+  /** The coders whose codings are consolidated: their column key ('me' or an ExternalCoding id) and name at the start. */
+  coders: { key: string; name: string }[];
+  /** Documents marked as done. */
+  done: string[];
+  /** The decisions on the involved coders' segments (one per coder and segment, the latest). */
+  decisions: Decision[];
+  /** When the consolidated coding was given to coders. */
+  applied: Application[];
+  createdAt: string;
+}
+
+/** Accepting or rejecting one coded segment of an involved coder while consolidating. */
+export interface Decision {
+  id: string;
+  /** The coder's column key and name (at the time). */
+  coderKey: string;
+  coderName: string;
+  segmentId: string;
+  /** The segment and its code as they were when decided. */
+  docId: string;
+  start: number;
+  end: number;
+  codePath: string[];
+  status: 'accepted' | 'rejected';
+  note?: string;
+  /** Who decided, and when (ISO date). */
+  by: string;
+  at: string;
+}
+
+/** The consolidated coding given to a coder: replacing their coding of some documents, or added to it. */
+export interface Application {
+  to: string;
+  mode: 'replace' | 'add';
+  docIds: string[];
+  /** For 'replace': the coder that keeps their previous coding. */
+  keptAs?: string;
+  by: string;
+  at: string;
 }
 
 /**
@@ -99,13 +157,8 @@ export interface Project {
   segments: Segment[];
   /** Your memos (notes on passages). */
   memos: Memo[];
+  /** Other coders' codings, and consolidations (see ExternalCoding.consolidation). */
   externalCodings: ExternalCoding[];
-  /**
-   * Agreed codings built from all coders, one per document being consolidated (keyed by
-   * document id; a document without an entry is not being consolidated). They use the same
-   * codebook as Project.codes.
-   */
-  consolidations: Record<string, Segment[]>;
   /** Your challenges of other coders' codes (see Challenge). */
   challenges: Challenge[];
   /** The column id your coding had as one of the other coders, so its column keeps its place when you switch back. */
@@ -170,6 +223,12 @@ export interface UIState {
   codeFilterSubcodes: boolean;
   /** Codebook filter: also match code descriptions (not only names). */
   codeFilterDescriptions: boolean;
+  /** Which documents the codebook's counts (and "only coded codes") cover: all, the open one, or chosen ones. */
+  codeDocScope: 'all' | 'open' | 'chosen';
+  /** The chosen documents for codeDocScope 'chosen'. */
+  codeDocIds: string[];
+  /** Codebook: show only codes with coded segments in those documents (and their parents). */
+  codeOnlyCoded: boolean;
   theme: 'auto' | 'light' | 'dark';
   /** Relative heights of the sidebar panels (documents, codebook, other coders); null = default. */
   panelFlex: number[] | null;
@@ -179,6 +238,8 @@ export interface UIState {
   segmentsWidth: number | null;
   /** Which coding new codes go into while a consolidation is in progress. */
   codeTarget: 'mine' | 'consolidated';
+  /** The consolidation being worked on (consolidation mode), if any: an ExternalCoding id. */
+  consolidationId: string | null;
   /** Whether the help section of the code box is open. */
   codeBoxHelp: boolean;
   /** Size of the document text, relative to the normal size (1 = 100 %). */

@@ -27,7 +27,7 @@ import {
 } from '../controller/transfer';
 import { canRedo, canUndo, project, savedBytes, ui } from '../model/state';
 import type { UIState } from '../model/types';
-import { clearCodeSelection, copySelectedCodes, deleteSelectedCodes, setCodebookFilter } from './codebookList';
+import { clearCodeSelection, copySelectedCodes, deleteSelectedCodes, renderDocScope, setCodebookFilter } from './codebookList';
 import { openChallengeReview } from './challengeReview';
 import { toast } from './feedback';
 import { openOccurrenceView } from './occurrenceView';
@@ -201,7 +201,9 @@ export function renderTopbar() {
   filterSubcodes.checked = ui.codeFilterSubcodes;
   filterDescriptions.checked = ui.codeFilterDescriptions;
   // Highlighted while the filter works differently from the default.
-  filterOptions.classList.toggle('on', ui.codeFilterSubcodes || !ui.codeFilterDescriptions);
+  filterOptions.classList.toggle('on', ui.codeFilterSubcodes || !ui.codeFilterDescriptions || ui.codeDocScope !== 'all' || ui.codeOnlyCoded);
+  const docScope = document.getElementById('filter-doc-scope');
+  if (docScope) renderDocScope(docScope);
   viewMenuSlot.replaceChildren(viewMenu());
   renderCoderMenu();
   undoBtn.disabled = !canUndo();

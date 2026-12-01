@@ -24,7 +24,7 @@
 }
 
 .viewer.is-empty .viewer-header,
-.viewer.is-empty .viewer-scroll,
+.viewer.is-empty .viewer-body,
 .viewer:not(.is-empty) .viewer-empty {
   display: none;
 }
@@ -87,10 +87,62 @@
   margin-top: 4px;
 }
 
-.viewer-scroll {
+.viewer-body {
   flex: 1;
   min-height: 0;
+  display: flex;
+}
+
+.viewer-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   overflow: auto;
+}
+
+/* The minimap at the right of the text (minimap.ts): the document in miniature, coded passages
+   in their codes' colors, and the visible part as a slider. */
+.minimap {
+  --minimap-text: rgba(100, 110, 125, 0.35);
+  position: relative;
+  flex: none;
+  width: 72px;
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+}
+
+.minimap-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.minimap-slider {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: rgba(120, 135, 155, 0.22);
+  border-top: 1px solid rgba(120, 135, 155, 0.5);
+  border-bottom: 1px solid rgba(120, 135, 155, 0.5);
+  pointer-events: none;
+}
+
+.minimap:hover .minimap-slider,
+.minimap.dragging .minimap-slider {
+  background: rgba(120, 135, 155, 0.34);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .minimap {
+    --minimap-text: rgba(200, 205, 215, 0.28);
+  }
+}
+
+:root[data-theme='dark'] .minimap {
+  --minimap-text: rgba(200, 205, 215, 0.28);
 }
 
 .viewer-grid {
@@ -579,4 +631,45 @@ body.resizing .col-resizer:hover {
   min-width: 38px;
   text-align: center;
   font-variant-numeric: tabular-nums;
+}
+
+/* Consolidation mode: decisions on the involved coders' segments, and the header bar. */
+.decision {
+  font-weight: 700;
+}
+.decision.accepted {
+  color: #16a34a;
+}
+.decision.rejected {
+  color: #dc2626;
+}
+.code-label.decided-rejected .code-label-name {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+.cons-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ok, #16a34a) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ok, #16a34a) 35%, transparent);
+}
+.cons-bar .cons-mode {
+  margin-right: auto;
+}
+.cons-mode {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.cons-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  white-space: nowrap;
 }

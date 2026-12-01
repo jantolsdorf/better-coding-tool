@@ -2,7 +2,6 @@
 
 import { codeById, codePath, codesInTreeOrder } from '../codes';
 import { folderChain, folderPath, getDoc } from '../documents';
-import { allConsolidated } from '../layers';
 import { lineLabel, lineSpan } from '../lines';
 import { codeOccurrence } from '../occurrence';
 import { project } from '../state';
@@ -13,7 +12,7 @@ function csvCell(v: string | number): string {
   return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-function toCSV(rows: (string | number)[][]): string {
+export function toCSV(rows: (string | number)[][]): string {
   // The BOM makes Excel read the file as UTF-8.
   return '﻿' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
 }
@@ -74,20 +73,17 @@ export function segmentsCSV(): string {
     }
   };
   add(project.coderName || 'me', project.codes, project.segments);
-  add('Consolidated', project.codes, allConsolidated());
   for (const x of project.externalCodings) add(x.coderName, x.codes, x.segments);
   return toCSV(rows);
 }
 
 export function codebookCSV(): string {
   const mine = new Map<string, number>();
-  const consolidated = new Map<string, number>();
   for (const s of project.segments) mine.set(s.codeId, (mine.get(s.codeId) ?? 0) + 1);
-  for (const s of allConsolidated()) consolidated.set(s.codeId, (consolidated.get(s.codeId) ?? 0) + 1);
-  const rows: (string | number)[][] = [['code', 'path', 'parent', 'color', 'description', 'segments', 'consolidated_segments']];
+  const rows: (string | number)[][] = [['code', 'path', 'parent', 'color', 'description', 'segments']];
   const parentName = (c: Code) => (c.parentId && codeById(c.parentId)?.name) || '';
   for (const c of codesInTreeOrder()) {
-    rows.push([c.name, codePath(c), parentName(c), c.color, c.description ?? '', mine.get(c.id) ?? 0, consolidated.get(c.id) ?? 0]);
+    rows.push([c.name, codePath(c), parentName(c), c.color, c.description ?? '', mine.get(c.id) ?? 0]);
   }
   return toCSV(rows);
 }

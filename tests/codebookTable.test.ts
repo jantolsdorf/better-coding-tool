@@ -269,7 +269,6 @@ describe('pasting a copy of a code in another level', () => {
     const rules = findCodeByPath(['Rules'])!;
     rules.description = 'About rules';
     project.segments.push({ id: 's1', docId: 'd1', codeId: id('Rules > Workarounds'), start: 0, end: 4, text: 'test', createdAt: '' });
-    project.consolidations.d1 = [{ id: 's2', docId: 'd1', codeId: id('Rules'), start: 0, end: 4, text: 'test', createdAt: '' }];
     const e = rowOf('Trust');
     e.path = ['Trust', 'Rules'];
     e.choices = [undefined, { copy: true, from: rules.id }];
@@ -282,7 +281,6 @@ describe('pasting a copy of a code in another level', () => {
     const copiedChild = findCodeByPath(['Trust', 'Rules', 'Workarounds'])!;
     expect(project.segments.filter((s) => s.codeId === copiedChild.id)).toHaveLength(1);
     expect(project.segments.find((s) => s.codeId === copiedChild.id)!.id).not.toBe('s1');
-    expect(project.consolidations.d1.filter((s) => s.codeId === copy.id)).toHaveLength(1);
     // The original keeps its own.
     expect(project.segments.filter((s) => s.codeId === id('Rules > Workarounds'))).toHaveLength(1);
   });

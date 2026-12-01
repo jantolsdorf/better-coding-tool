@@ -1,18 +1,29 @@
 // The document area: header, text with highlights, coder columns, and the code box.
 
 import './document.css';
-import { acceptMatchingSegments, setTextColored, setTextWidth, startConsolidationOf } from '../../controller/comparison';
+import {
+  acceptMatchingSegments,
+  applyConsolidationInteractive,
+  resumeConsolidation,
+  setDocDoneInteractive,
+  setTextColored,
+  setTextWidth,
+  showConsolidationHistory,
+  startConsolidationInteractive,
+  stopConsolidation,
+} from '../../controller/comparison';
 import { setChallengeMode } from '../../controller/challenges';
-import { compareCodings, isConsolidated, matchingItems } from '../../model/consolidation';
+import { compareCodings, decisionOf, isDocDone, isFromConsolidation, matchingItems, progress } from '../../model/consolidation';
 import { setTextZoom, TEXT_ZOOM } from '../../controller/preferences';
 import { currentDoc, folderPath } from '../../model/documents';
-import { activeLayer, consolidationOf, layerSegments } from '../../model/layers';
+import { activeConsolidation, activeLayer, consolidations, layerSegments } from '../../model/layers';
 import { project, ui } from '../../model/state';
 import { comparedColumns, TEXT_KEY } from '../../model/table';
 import type { Doc } from '../../model/types';
 import { h } from '../dom';
 import { closeCodeBox, initCodeBox } from './codeBox';
 import { hidePins, initPins } from './pins';
+import { createMinimap, scheduleMinimap } from './minimap';
 import { buildColumns, layoutColumns, makeColumnDraggable, makeResizable, scheduleLayout, setFixedWidth } from './columns';
 import {
   applyHighlights,
@@ -40,12 +51,15 @@ export function setViewerPopoutHandler(fn: () => void) {
 export function initDocumentView(el: HTMLElement, empty: HTMLElement) {
   root = el;
   headerEl = h('div', { class: 'viewer-header' });
-  root.append(headerEl, createTextArea(), empty);
+  root.append(headerEl, h('div', { class: 'viewer-body' }, createTextArea(), createMinimap()), empty);
   makeColumnDraggable(textCol, TEXT_KEY);
   makeResizable(textCol, setTextWidth);
   initCodeBox();
   initPins();
-  new ResizeObserver(scheduleLayout).observe(textBody);
+  new ResizeObserver(() => {
+    scheduleLayout();
+    scheduleMinimap(renderedDocId);
+  }).observe(textBody);
 }
 
 export function renderDocumentView() {
@@ -55,6 +69,7 @@ export function renderDocumentView() {
     closeCodeBox();
     hidePins();
     clearText();
+    scheduleMinimap(null);
     return;
   }
   if (doc.id !== renderedDocId || doc.content !== renderedContent) {
@@ -68,6 +83,7 @@ export function renderDocumentView() {
   buildColumns(doc);
   applyHighlights(doc);
   layoutColumns();
+  scheduleMinimap(doc.id);
 }
 
 /** The text column's header button that colors all coded text (otherwise only on hover). */
@@ -116,18 +132,7 @@ function renderHeader(doc: Doc) {
     h(
       'div',
       { class: 'vh-actions' },
-      !consolidationOf(doc.id) && project.externalCodings.length
-        ? h(
-            'button',
-            {
-              class: 'btn small',
-              title: 'Build an agreed coding of this document by accepting segments from each coder’s column',
-              onClick: () => startConsolidationOf(doc),
-            },
-            'Start consolidation',
-          )
-        : null,
-      ...(consolidationOf(doc.id) && ui.showCodes ? agreementTools(doc) : []),
+      ...(activeConsolidation() ? [] : consolidationTools(doc)),
       project.externalCodings.length ? challengeToggle(doc) : null,
       h(
         'button',
@@ -136,6 +141,8 @@ function renderHeader(doc: Doc) {
       ),
     ),
   );
+  // In consolidation mode, its tools get a row of their own below the title.
+  if (activeConsolidation()) headerEl.append(h('div', { class: 'cons-bar' }, ...consolidationTools(doc)));
   if (!hlSupported) {
     headerEl.append(
       h('div', { class: 'vh-warn' }, 'This browser does not support colored text highlights; codes are still shown in the columns.'),
@@ -144,17 +151,77 @@ function renderHeader(doc: Doc) {
 }
 
 /**
- * While consolidating: how many passages the shown coder columns agree and differ on, and a
+ * Consolidation in the header: outside consolidation mode, starting one or continuing an earlier
+ * one; in it, the consolidation's name, progress in this document, "done", the agreement tools,
+ * the history, applying the result, and leaving the mode.
+ */
+function consolidationTools(doc: Doc): HTMLElement[] {
+  const x = activeConsolidation();
+  if (!x) {
+    const existing = consolidations();
+    const others = project.externalCodings.some((e) => !e.consolidation);
+    const out: HTMLElement[] = [];
+    if (others) {
+      out.push(
+        h(
+          'button',
+          {
+            class: 'btn small',
+            title: 'Build an agreed coding from chosen coders’ codings: accept or reject each of their segments; every decision is recorded',
+            onClick: () => startConsolidationInteractive(),
+          },
+          'Start consolidation',
+        ),
+      );
+    }
+    if (existing.length === 1) {
+      out.push(h('button', { class: 'btn small', title: `Continue consolidating into “${existing[0].coderName}”`, onClick: () => resumeConsolidation(existing[0]) }, 'Continue consolidation'));
+    } else if (existing.length > 1) {
+      const select = h(
+        'select',
+        { class: 'field small', title: 'Continue an earlier consolidation' },
+        h('option', { value: '' }, 'Continue consolidation…'),
+        ...existing.map((e) => h('option', { value: e.id }, e.coderName)),
+      );
+      select.addEventListener('change', () => {
+        const chosen = existing.find((e) => e.id === select.value);
+        if (chosen) resumeConsolidation(chosen);
+      });
+      out.push(select);
+    }
+    return out;
+  }
+  const p = progress(x, doc.id);
+  const done = isDocDone(doc.id);
+  const doneBox = h('input', { type: 'checkbox', checked: done });
+  doneBox.addEventListener('change', () => setDocDoneInteractive(doc, doneBox.checked));
+  return [
+    h(
+      'span',
+      { class: 'cons-mode', title: `Consolidating the codings of ${x.consolidation!.coders.map((c) => c.name).join(', ')}` },
+      h('strong', {}, x.coderName),
+      h('span', { class: 'muted' }, ` · ${p.accepted} accepted · ${p.rejected} rejected · ${p.pending} open`),
+    ),
+    h('label', { class: 'cons-done', title: 'Mark this document as consolidated (applying can be limited to documents marked done)' }, doneBox, ' Done'),
+    ...(ui.showCodes ? agreementTools(doc) : []),
+    h('button', { class: 'btn small', title: 'Every accept and reject, with notes', onClick: () => showConsolidationHistory(x) }, 'History'),
+    h('button', { class: 'btn small', title: 'Give the consolidated coding to coders: replace their coding or add to it', onClick: () => applyConsolidationInteractive(x) }, 'Apply…'),
+    h('button', { class: 'btn small', title: 'Leave consolidation mode (you can continue later)', onClick: () => stopConsolidation() }, 'Stop'),
+  ];
+}
+
+/**
+ * While consolidating: how many passages the shown involved coders agree and differ on, and a
  * button that accepts all agreed passages into the consolidated coding.
  */
 function agreementTools(doc: Doc): HTMLElement[] {
   const cols = comparedColumns();
   if (cols.length < 2) {
-    return [h('span', { class: 'agree-summary muted', title: 'Matches are found between the coder columns that are shown' }, 'Show two or more coders to compare')];
+    return [h('span', { class: 'agree-summary muted', title: 'Matches are found between the involved coders’ columns that are shown' }, 'Show two or more involved coders to compare')];
   }
   const agreement = [...compareCodings(doc, cols).values()];
   const items = matchingItems(doc, cols);
-  const pending = items.filter((i) => !isConsolidated(i.seg, i.path)).length;
+  const pending = items.filter((i) => i.from.some((f) => !isFromConsolidation(f.seg) && decisionOf(f.coderKey, f.seg.id)?.status !== 'accepted')).length;
   const differ = agreement.filter((a) => a.status !== 'match').length;
   const names = cols.map((c) => c.name).join(', ');
   return [
@@ -177,7 +244,7 @@ function agreementTools(doc: Doc): HTMLElement[] {
         title: pending
           ? `Add the ${pending} passage${pending === 1 ? '' : 's'} on which ${names} agree to the consolidated coding`
           : items.length
-            ? 'All passages the coders agree on are already in the consolidated coding'
+            ? 'All passages the coders agree on are already accepted'
             : 'The coders do not have the same code on the same lines anywhere in this document',
         onClick: () => acceptMatchingSegments(doc),
       },

@@ -3,9 +3,8 @@
 import './segmentList.css';
 import { removeSegment } from '../controller/coding';
 import { removeMemo } from '../controller/memos';
-import { codeById } from '../model/codes';
 import { currentDoc } from '../model/documents';
-import { activeLayer, layerSegments } from '../model/layers';
+import { activeLayer, layerCodes, layerSegments } from '../model/layers';
 import { lineLabel } from '../model/lines';
 import { memosOf } from '../model/memos';
 import { ui } from '../model/state';
@@ -107,7 +106,7 @@ function memoCard(doc: Doc, m: Memo): HTMLElement {
 }
 
 function segmentCard(doc: Doc, s: Segment): HTMLElement {
-  const code = codeById(s.codeId);
+  const code = layerCodes().find((c) => c.id === s.codeId);
   const color = code?.color ?? '#9ca3af';
   const card = h(
     'div',

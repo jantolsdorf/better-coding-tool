@@ -1,8 +1,8 @@
 // Applying codes to passages of text, and removing coded segments.
 
-import { codeChain, codeForPath, nextColor, nextOrder, splitCodePath } from './codes';
+import { codeChain, codeForPath, codeInCodebook, findCodeByPath, nextColor, nextOrder, splitCodePath } from './codes';
 import { getDoc } from './documents';
-import { activeLayer, layerSegments } from './layers';
+import { activeConsolidation, activeLayer, editableSegmentLists, layerSegments } from './layers';
 import { addOrMerge } from './segmentOps';
 import { commit, project } from './state';
 import type { Code } from './types';
@@ -13,10 +13,25 @@ export function applyCode(docId: string, start: number, end: number, codeName: s
   const doc = getDoc(docId);
   const name = codeName.trim();
   if (!doc || !name) return null;
-  const code = another ? anotherCode(name, colorForNew) : codeForPath(name, colorForNew);
-  const result = addOrMerge(layerSegments(activeLayer(), docId), doc, start, end, code.id, undefined, project.coderName || undefined);
+  const cons = activeLayer() === 'consolidated' ? activeConsolidation() : undefined;
+  const code = cons ? consolidationCodeFor(cons.codes, name, colorForNew) : another ? anotherCode(name, colorForNew) : codeForPath(name, colorForNew);
+  const result = addOrMerge(layerSegments(), doc, start, end, code.id, undefined, project.coderName || undefined);
   commit();
   return { code, result };
+}
+
+/**
+ * While coding into a consolidation: its code at the typed path (it has its own codebook),
+ * created if missing, with the color and GUID of your code at that path if you have one.
+ */
+function consolidationCodeFor(codes: Code[], path: string, colorForNew?: string): Code {
+  const parts = splitCodePath(path);
+  const existing = findCodeByPath(parts, codes);
+  if (existing) return existing;
+  const mine = findCodeByPath(parts);
+  const code = codeInCodebook(codes, parts, mine?.color ?? colorForNew ?? nextColor());
+  if (mine?.guid && !codes.some((c) => c.guid === mine.guid)) code.guid = mine.guid;
+  return code;
 }
 
 /**
@@ -33,19 +48,17 @@ function anotherCode(path: string, colorForNew?: string): Code {
   return code;
 }
 
-/** Removes a segment from your coding or the consolidated coding (ids are unique across both). */
+/** Removes a segment from your coding or a consolidation (ids are unique across them). */
 export function deleteSegment(id: string) {
   dropSegments([id]);
   commit();
 }
 
-/** Removes segments from your coding and the consolidated codings, without recording an undo step (callers commit). */
+/** Removes segments from your coding and the consolidations, without recording an undo step (callers commit). */
 export function dropSegments(ids: string[]) {
   const gone = new Set(ids);
   project.segments = project.segments.filter((s) => !gone.has(s.id));
-  for (const [docId, list] of Object.entries(project.consolidations)) {
-    project.consolidations[docId] = list.filter((s) => !gone.has(s.id));
-  }
+  for (const x of project.externalCodings) if (x.consolidation) x.segments = x.segments.filter((s) => !gone.has(s.id));
 }
 
 /**
@@ -53,7 +66,7 @@ export function dropSegments(ids: string[]) {
  * overlaps another segment with the same code, the two become one (as when coding).
  */
 export function resizeSegment(id: string, start: number, end: number) {
-  const list = [project.segments, ...Object.values(project.consolidations)].find((l) => l.some((s) => s.id === id));
+  const list = editableSegmentLists().find((l) => l.some((s) => s.id === id));
   const seg = list?.find((s) => s.id === id);
   const doc = seg && getDoc(seg.docId);
   if (!list || !seg || !doc || end <= start || start < 0 || end > doc.content.length) return;

@@ -20,7 +20,6 @@ import {
   updateCode,
 } from '../model/codes';
 import { dropSegments } from '../model/coding';
-import { allConsolidated } from '../model/layers';
 import { commitUI, project, ui } from '../model/state';
 import type { Code, UIState } from '../model/types';
 import { now } from '../model/util';
@@ -99,13 +98,11 @@ export async function mergeCodeInteractive(code: Code, targetId: string): Promis
   if (!target) return false;
   // What happens, part by part.
   const segments = project.segments.filter((s) => s.codeId === code.id).length;
-  const consolidated = Object.values(project.consolidations).reduce((n, list) => n + list.filter((s) => s.codeId === code.id).length, 0);
   const subcodes = project.codes.filter((c) => c.parentId === code.id).length;
   const lines = [
     segments
       ? `• Its ${plural(segments, 'coded segment')} get the code “${target.name}” (where they overlap with segments of “${target.name}”, they are joined).`
       : `• It has no coded segments.`,
-    consolidated ? `• The same for its ${plural(consolidated, 'consolidated segment')}.` : '',
     subcodes ? `• Its ${plural(subcodes, 'subcode')} move under “${target.name}”.` : '',
     code.description?.trim() ? `• Its description is not kept: “${target.name}” keeps its own.` : '',
     `• Then “${code.name}” is deleted. You can undo the merge (⌘Z / Ctrl+Z).`,
@@ -131,11 +128,7 @@ export async function deleteCodebookInteractive() {
   const codes = project.codes.length;
   if (!codes) return toast('The codebook is already empty.');
   const segments = project.segments.length;
-  const consolidated = allConsolidated().length;
-  const removes = [
-    segments ? `${segments} coded segment${segments === 1 ? '' : 's'}` : '',
-    consolidated ? `${consolidated} consolidated segment${consolidated === 1 ? '' : 's'}` : '',
-  ].filter(Boolean);
+  const removes = [segments ? `${segments} coded segment${segments === 1 ? '' : 's'}` : ''].filter(Boolean);
   const question =
     (removes.length ? `This also removes your ${removes.join(' and ')}.\n` : '') +
     'Documents, memos and other coders’ coding are kept. You can undo this (⌘Z / Ctrl+Z).';
@@ -269,6 +262,12 @@ export function setCodeSort(sort: UIState['codeSort']) {
 /** Sets a codebook filter rule: include subcodes of matches, or search descriptions. */
 export function setCodeFilterOption(option: 'codeFilterSubcodes' | 'codeFilterDescriptions', on: boolean) {
   ui[option] = on;
+  commitUI();
+}
+
+/** Sets which documents the codebook counts cover, and whether it shows only codes coded in them. */
+export function setCodeDocScope(change: Partial<Pick<UIState, 'codeDocScope' | 'codeDocIds' | 'codeOnlyCoded'>>) {
+  Object.assign(ui, change);
   commitUI();
 }
 

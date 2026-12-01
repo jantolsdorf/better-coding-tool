@@ -15,7 +15,8 @@ export function matchDocs(theirs: Doc[]): { map: Map<string, string>; missing: D
   const missing: Doc[] = [];
   for (const t of theirs) {
     const candidates = project.docs.filter((d) => d.content === t.content);
-    const match = candidates.find((d) => d.name === t.name) ?? candidates[0];
+    // The same document (same GUID) first, then one with the same name.
+    const match = (t.guid && candidates.find((d) => d.guid === t.guid)) || candidates.find((d) => d.name === t.name) || candidates[0];
     if (match) map.set(t.id, match.id);
     else missing.push(t);
   }
@@ -45,7 +46,8 @@ function mapDocuments(theirs: Doc[], addMissingTo: string | null, needed: Set<st
     project.folders.push(folder);
     for (const t of toAdd) {
       const id = uid('d');
-      project.docs.push({ id, name: t.name, folderId: folder.id, content: t.content, addedAt: now() });
+      // The same document as theirs, so it keeps its GUID.
+      project.docs.push({ id, name: t.name, folderId: folder.id, content: t.content, addedAt: now(), guid: t.guid });
       map.set(t.id, id);
     }
   }

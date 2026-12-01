@@ -151,7 +151,8 @@
   background: var(--accent-soft);
   border-radius: 4px;
 }
-.filter-menu input[type='checkbox'] {
+.filter-menu input[type='checkbox'],
+.filter-menu input[type='radio'] {
   flex: none;
   padding: 0;
   border: none;
@@ -389,4 +390,43 @@
   border-color: var(--accent);
   color: var(--accent);
   background: var(--accent-soft);
+}
+
+/* Filter options: the documents the counts cover. */
+#filter-doc-scope {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.filter-docs {
+  max-height: 180px;
+  overflow-y: auto;
+  margin: 0 0 4px 22px;
+}
+.filter-doc-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filter-docs-quick {
+  display: flex;
+  gap: 4px;
+  margin: 2px 0 4px 28px;
+}
+/* Above the codes while the counts cover only some documents. */
+.code-scope-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 6px 4px;
+  padding: 3px 4px 3px 8px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.code-scope-notice .grow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
