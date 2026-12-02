@@ -11,6 +11,8 @@ import { commit, project, ui } from './state';
 import type { Code, Segment } from './types';
 import { now, PALETTE, uid } from './util';
 
+export { uid } from './util';
+
 export const codeById = (id: string) => project.codes.find((c) => c.id === id);
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();

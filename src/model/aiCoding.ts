@@ -7,13 +7,13 @@
 // the quotes are found in the text again: only those sentences are coded, not the paragraph.
 
 import { paragraphs, type ParagraphBreak } from './autoCode';
-import { codeById, codePath } from './codes';
+import { codeById, codePath, codeForPath, uid } from './codes';
 import { getDoc } from './documents';
 import { addOrMerge } from './segmentOps';
 import { commit, project } from './state';
 
 export type AiSplit =
-  | { mode: 'paragraph'; paragraphBreak: ParagraphBreak; separators: string[] }
+  | { mode: 'paragraph'; paragraphBreak: ParagraphBreak; separators: string[]; batchParagraphs?: boolean }
   | { mode: 'document' };
 
 /** A piece of text sent to the model: a paragraph, or a chunk of a document. */
@@ -33,6 +33,15 @@ export interface AiJob {
   batchChars: number;
   /** The prompt wording to use (overrides defaults). */
   prompts: AiPrompts;
+  /** Allow the AI to suggest new codes. */
+  allowNewCodes: boolean;
+}
+
+/** A new code suggested by the AI. */
+export interface AiNewCode {
+  name: string;
+  description?: string;
+  parentId?: string | null;
 }
 
 export interface AiSuggestion {
@@ -48,6 +57,12 @@ export interface AiSuggestion {
   status: 'open' | 'accepted' | 'rejected';
   /** Your coding already has this code on (at least) this passage. */
   alreadyCoded: boolean;
+  /** The AI suggested a new code (not in the original codebook). */
+  newCode?: AiNewCode;
+  /** How far the reviewer moved the passage's start from `start` (in characters; negative: earlier). */
+  editStart?: number;
+  /** How far the reviewer moved the passage's end from `end`. */
+  editEnd?: number;
 }
 
 export interface ChatMessage {
@@ -90,6 +105,8 @@ export function aiUnits(job: Pick<AiJob, 'docIds' | 'split' | 'batchChars'>): Ai
 export function aiBatches(job: AiJob): AiUnit[][] {
   const units = aiUnits(job);
   if (job.split.mode === 'document') return units.map((u) => [u]);
+  // If batchParagraphs is false (or not set), send one paragraph per request
+  if (!job.split.batchParagraphs) return units.map((u) => [u]);
   const batches: AiUnit[][] = [];
   let current: AiUnit[] = [];
   let size = 0;
@@ -153,6 +170,7 @@ export const DEFAULT_PROMPTS: AiPrompts = {
     'Apply only codes from the given codebook, and only where a code clearly fits according to its name, definition and examples.',
     'It is fine to apply no code at all. Several codes may fit the same text.',
     'Answer with JSON only, exactly in the requested format.',
+    'The coding unit can be a sentence, only words that most closely match, or full paragraphs - decide based on what best fits the code definition.',
   ].join(' '),
   paragraphTask:
     'Decide for each passage which codes apply. For each code that applies, quote only the sentence or sentences of the passage ' +
@@ -170,8 +188,19 @@ export const ANSWER_FORMATS = {
   document: 'Answer as {"results":[{"code":"C1","quote":"exact text","reason":"one short sentence"}]}. Use an empty list if no code fits.',
 };
 
+/** The answer format for new codes in paragraph mode. */
+export const ANSWER_FORMATS_NEW_CODES = {
+  paragraph:
+    'Answer as {"results":[{"passage":"P1","codes":[{"code":"C1","quote":"exact sentence(s) from P1","reason":"one short sentence","new_code":"new code name (optional)"}]}]}. Leave out passages that no code fits. Use new_code only when the code does not exist yet.',
+  document: 'Answer as {"results":[{"code":"C1","quote":"exact text","reason":"one short sentence","new_code":"new code name (optional)"}]}. Use an empty list if no code fits. Use new_code only when the code does not exist yet.',
+};
+
 /** A prompt text, or its default if left empty. */
 const orDefault = (prompts: Partial<AiPrompts>, key: keyof AiPrompts) => prompts[key]?.trim() || DEFAULT_PROMPTS[key];
+
+/** Get the answer format, with or without new codes support. */
+const answerFormat = (job: AiJob, mode: 'paragraph' | 'document') =>
+  job.allowNewCodes ? ANSWER_FORMATS_NEW_CODES[mode] : ANSWER_FORMATS[mode];
 
 export function buildMessages(job: AiJob, batch: AiUnit[], prompts: Partial<AiPrompts> = DEFAULT_PROMPTS): ChatMessage[] {
   const system: ChatMessage = { role: 'system', content: orDefault(prompts, 'system') };
@@ -182,7 +211,7 @@ export function buildMessages(job: AiJob, batch: AiUnit[], prompts: Partial<AiPr
       .join('\n\n');
     return [
       system,
-      { role: 'user', content: `${codebook}\n\n${orDefault(prompts, 'paragraphTask')}\n${ANSWER_FORMATS.paragraph}\n\nPassages:\n${passages}` },
+      { role: 'user', content: `${codebook}\n\n${orDefault(prompts, 'paragraphTask')}\n${answerFormat(job, 'paragraph')}\n\nPassages:\n${passages}` },
     ];
   }
   const u = batch[0];
@@ -190,7 +219,7 @@ export function buildMessages(job: AiJob, batch: AiUnit[], prompts: Partial<AiPr
     system,
     {
       role: 'user',
-      content: `${codebook}\n\n${orDefault(prompts, 'documentTask')}\n${ANSWER_FORMATS.document}\n\nText:\n${getDoc(u.docId)!.content.slice(u.start, u.end)}`,
+      content: `${codebook}\n\n${orDefault(prompts, 'documentTask')}\n${answerFormat(job, 'document')}\n\nText:\n${getDoc(u.docId)!.content.slice(u.start, u.end)}`,
     },
   ];
 }
@@ -269,18 +298,18 @@ export function parseAnswer(job: AiJob, batch: AiUnit[], answer: string): { sugg
     const n = /^C?(\d+)$/i.exec(String(ref ?? '').trim());
     return n ? job.codeIds[Number(n[1]) - 1] : undefined;
   };
-  const add = (u: AiUnit, codeId: string, quote: unknown, reason: unknown, context: (start: number, end: number) => [number, number]) => {
+  const add = (u: AiUnit, codeId: string, quote: unknown, reason: unknown, context: (start: number, end: number) => [number, number], newCode?: AiNewCode) => {
     const doc = getDoc(u.docId)!;
     const quoted = typeof quote === 'string' && quote.trim();
     // Without a quote (e.g. with a changed prompt), a paragraph is coded as a whole.
     const at = quoted ? locateQuote(doc.content, u.start, u.end, quote) : job.split.mode === 'paragraph' ? ([u.start, u.end] as [number, number]) : null;
     if (!at) {
-      problems.push(`A quote for “${codeById(codeId)?.name}” was not found in “${doc.name}”: “${String(quote ?? '').slice(0, 80)}”.`);
+      problems.push(`A quote for “${newCode?.name ?? codeById(codeId)?.name}” was not found in “${doc.name}”: “${String(quote ?? '').slice(0, 80)}”.`);
       return;
     }
     const [start, end] = wholeWords(doc.content, at[0], at[1]);
     suggestions.push({
-      key: `${u.docId}:${start}:${end}:${codeId}`,
+      key: `${u.docId}:${start}:${end}:${newCode?.name ?? codeId}`,
       docId: u.docId,
       start,
       end,
@@ -289,11 +318,22 @@ export function parseAnswer(job: AiJob, batch: AiUnit[], answer: string): { sugg
       reason: typeof reason === 'string' ? reason.trim() : '',
       status: 'open',
       alreadyCoded: project.segments.some((s) => s.docId === u.docId && s.codeId === codeId && s.start <= start && s.end >= end),
+      newCode,
     });
   };
+  // For paragraph mode, compute the full context (min start to max end) across all units in the batch.
+  // This shows all paragraphs that were sent in the same request.
+  const paragraphContext = job.split.mode === 'paragraph'
+    ? ((_: number, __: number) => {
+        const batchStart = batch[0].start;
+        const batchEnd = batch[batch.length - 1].end;
+        return [batchStart, batchEnd] as [number, number];
+      })
+    : undefined;
   const unknownCode = (ref: unknown) => problems.push(`The answer uses a code that is not in the codebook (“${String(ref)}”).`);
   const results = asList(parseJson(answer));
   if (job.split.mode === 'paragraph') {
+    const ctx = paragraphContext!;
     for (const r of results) {
       const n = /^P?(\d+)$/i.exec(String(r.passage ?? '').trim());
       const u = n ? batch[Number(n[1]) - 1] : undefined;
@@ -303,8 +343,18 @@ export function parseAnswer(job: AiJob, batch: AiUnit[], answer: string): { sugg
       }
       for (const c of asList(r.codes)) {
         const codeId = codeOf(c.code);
-        if (codeId) add(u, codeId, c.quote, c.reason, () => [u.start, u.end]);
-        else unknownCode(c.code);
+        // Check if new_code is provided (AI suggests a new code)
+        const newCodeName = typeof c.new_code === 'string' && c.new_code.trim() ? c.new_code.trim() : undefined;
+        if (newCodeName) {
+          // New code suggested
+          const description = typeof c.description === 'string' ? c.description.trim() : undefined;
+          add(u, codeId ?? uid('c_new'), c.quote, c.reason, ctx, { name: newCodeName, description });
+        } else if (codeId) {
+          // Existing code
+          add(u, codeId, c.quote, c.reason, ctx);
+        } else {
+          unknownCode(c.code);
+        }
       }
     }
   } else {
@@ -312,8 +362,18 @@ export function parseAnswer(job: AiJob, batch: AiUnit[], answer: string): { sugg
     const text = getDoc(u.docId)!.content;
     for (const r of results) {
       const codeId = codeOf(r.code);
-      if (codeId) add(u, codeId, r.quote, r.reason, (start, end) => linesAround(text, start, end, u.start, u.end));
-      else unknownCode(r.code);
+      // Check if new_code is provided (AI suggests a new code)
+      const newCodeName = typeof r.new_code === 'string' && r.new_code.trim() ? r.new_code.trim() : undefined;
+      if (newCodeName) {
+        // New code suggested
+        const description = typeof r.description === 'string' ? r.description.trim() : undefined;
+        add(u, codeId ?? uid('c_new'), r.quote, r.reason, (start, end) => linesAround(text, start, end, u.start, u.end), { name: newCodeName, description });
+      } else if (codeId) {
+        // Existing code
+        add(u, codeId, r.quote, r.reason, (start, end) => linesAround(text, start, end, u.start, u.end));
+      } else {
+        unknownCode(r.code);
+      }
     }
   }
   // The same code on the same sentences only once.
@@ -324,12 +384,31 @@ export function parseAnswer(job: AiJob, batch: AiUnit[], answer: string): { sugg
 // ---------- applying ----------
 
 /** Codes the accepted suggestions in your coding, as one undo step. */
-export function applyAiSuggestions(list: AiSuggestion[]): { added: number; extended: number } {
-  const counts = { added: 0, extended: 0 };
+export function applyAiSuggestions(list: AiSuggestion[]): { added: number; extended: number; newCodes: number } {
+  const counts = { added: 0, extended: 0, newCodes: 0 };
+  // First, create any new codes suggested by the AI
+  const newCodeMap = new Map<string, string>(); // name -> id
+  for (const s of list) {
+    if (s.newCode && !newCodeMap.has(s.newCode.name)) {
+      const code = codeForPath(s.newCode.name);
+      if (s.newCode.description) code.description = s.newCode.description;
+      newCodeMap.set(s.newCode.name, code.id);
+      counts.newCodes++;
+    }
+  }
+  // Then, apply the coding
   for (const s of list) {
     const doc = getDoc(s.docId);
-    if (!doc || !codeById(s.codeId)) continue;
-    const res = addOrMerge(project.segments, doc, s.start, s.end, s.codeId, undefined, project.coderName || undefined);
+    if (!doc) continue;
+    // Use the new code ID if this is a new code suggestion
+    const codeId = s.newCode && newCodeMap.has(s.newCode.name)
+      ? newCodeMap.get(s.newCode.name)!
+      : s.codeId;
+    if (!codeById(codeId)) continue;
+    // Use edited ranges if available, otherwise use original
+    const start = s.start + (s.editStart ?? 0);
+    const end = s.end + (s.editEnd ?? 0);
+    const res = addOrMerge(project.segments, doc, start, end, codeId, undefined, project.coderName || undefined);
     if (res === 'added') counts.added++;
     else if (res === 'extended') counts.extended++;
   }

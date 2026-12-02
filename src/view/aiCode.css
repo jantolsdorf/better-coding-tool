@@ -195,10 +195,11 @@ progress.ai-progress {
 }
 .ai-sugg-text {
   margin: 6px 0;
-  padding: 2px 0 2px 10px;
+  /* Room above and below for the pins' knobs. */
+  padding: 8px 0 8px 4px;
   border-left: 3px solid;
-  white-space: pre-wrap;
   cursor: pointer;
+  position: relative;
 }
 /* The paragraph around the coded sentences. */
 .ai-context {
@@ -206,8 +207,33 @@ progress.ai-progress {
 }
 mark.ai-coded {
   color: var(--text);
-  border-radius: 3px;
-  padding: 0 1px;
+  border-radius: 2px;
+}
+
+/* The context as lines with their numbers, as in the document. */
+.ai-line {
+  display: flex;
+}
+.ai-ln {
+  flex: none;
+  min-width: 2.6em;
+  padding-right: 10px;
+  text-align: right;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.ai-ln::before {
+  content: attr(data-n);
+}
+.ai-lt {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ai-ellipsis {
+  color: var(--faint);
 }
 .ai-sugg-reason {
   margin: 0 0 6px;

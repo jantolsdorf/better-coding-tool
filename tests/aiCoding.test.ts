@@ -24,10 +24,11 @@ beforeEach(() => {
   job = {
     codeIds: [trust.id, rules.id],
     docIds: [doc.id],
-    split: { mode: 'paragraph', paragraphBreak: 'blank', separators: [] },
+    split: { mode: 'paragraph', paragraphBreak: 'blank', separators: [], batchParagraphs: true },
     examplesPerCode: 0,
     batchChars: 6000,
     prompts: DEFAULT_PROMPTS,
+    allowNewCodes: false,
   };
 });
 
@@ -98,14 +99,14 @@ describe('parseAnswer', () => {
     expect(problems).toHaveLength(2);
   });
 
-  it('codes only the quoted sentences of a paragraph, widened to whole words, with the paragraph as context', () => {
+  it('codes only the quoted sentences of a paragraph, widened to whole words, with the batch as context', () => {
     const [batch] = aiBatches(job);
     const answer = JSON.stringify({
       results: [
         {
           passage: 'P1',
           codes: [
-            { code: 'C1', quote: 'I know that’s not great', reason: 'Trust.' },
+            { code: 'C1', quote: 'I know that\'s not great', reason: 'Trust.' },
             { code: 'C2', quote: 'euse two or thr' },
             { code: 'C1', quote: 'I know that\'s not great' }, // the same again: listed once
             { code: 'C2', quote: 'Every site has different rules' }, // in P2, not in P1
@@ -115,7 +116,9 @@ describe('parseAnswer', () => {
     });
     const { suggestions, problems } = parseAnswer(job, batch, answer);
     expect(suggestions.map((s) => TEXT.slice(s.start, s.end))).toEqual(['I know that\'s not great', 'reuse two or three']);
-    expect(suggestions[0].context).toEqual([batch[0].start, batch[0].end]);
+    // Context is now the full batch (all paragraphs in the request)
+    const batchEnd = batch[batch.length - 1].end;
+    expect(suggestions[0].context).toEqual([batch[0].start, batchEnd]);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('was not found');
   });
@@ -148,10 +151,10 @@ describe('applyAiSuggestions', () => {
   it('codes the suggestions in your coding, with you as the author', () => {
     const [batch] = aiBatches(job);
     const { suggestions } = parseAnswer(job, batch, JSON.stringify({ results: [{ passage: 'P2', codes: [{ code: 'C2' }] }] }));
-    expect(applyAiSuggestions(suggestions)).toEqual({ added: 1, extended: 0 });
+    expect(applyAiSuggestions(suggestions)).toEqual({ added: 1, extended: 0, newCodes: 0 });
     expect(project.segments).toHaveLength(1);
     expect(project.segments[0]).toMatchObject({ codeId: job.codeIds[1], author: 'Tester', text: TEXT.slice(batch[1].start, batch[1].end) });
     // Applying again changes nothing.
-    expect(applyAiSuggestions(suggestions)).toEqual({ added: 0, extended: 0 });
+    expect(applyAiSuggestions(suggestions)).toEqual({ added: 0, extended: 0, newCodes: 0 });
   });
 });

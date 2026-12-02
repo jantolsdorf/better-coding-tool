@@ -4,13 +4,15 @@
 // it fits or it does not. Only accepted suggestions are coded, as one undo step.
 
 import './aiCode.css';
+import './document/pins.css';
 import { applyAccepted, runAiJob } from '../controller/aiCoding';
-import { ANSWER_FORMATS, DEFAULT_PROMPTS, aiBatches, textSize, type AiJob, type AiPrompts, type AiSplit, type AiSuggestion } from '../model/aiCoding';
+import { ANSWER_FORMATS, ANSWER_FORMATS_NEW_CODES, DEFAULT_PROMPTS, aiBatches, textSize, type AiJob, type AiPrompts, type AiSplit, type AiSuggestion } from '../model/aiCoding';
 import { aiConfigured, aiHost, loadAiSettings, type AiSettings } from '../model/aiSettings';
 import type { ParagraphBreak } from '../model/autoCode';
 import { codeById, codeChain, codePath, codesInTreeOrder, subtreeOf } from '../model/codes';
 import { getDoc } from '../model/documents';
-import { lineLabel } from '../model/lines';
+import { lineLabel, lineOf, lineStartsOf } from '../model/lines';
+import type { Doc } from '../model/types';
 import { project } from '../model/state';
 import { openAiSettings } from './aiSettingsDialog';
 import { docPicker } from './docPicker';
@@ -250,11 +252,27 @@ function setupPanel(settings: () => AiSettings, prompts: AiPrompts, onRun: (job:
   const breakBlank = radio(`${name}-b`, 'blank', true);
   const breakCustom = radio(`${name}-b`, 'custom');
   const separators = h('textarea', { class: 'field', rows: 2, placeholder: 'One separator per line, e.g.\nInterviewer:' });
+  const batchParagraphs = h('input', { type: 'checkbox' });
 
   // ---- examples ----
   const shareExamples = h('input', { type: 'checkbox' });
   const perCode = h('select', { class: 'field' }, ...[1, 2, 3, 5, 10].map((n) => h('option', { value: String(n), selected: n === 3 }, String(n))));
   const exampleNote = h('span', { class: 'muted' });
+
+  // ---- new codes ----
+  const allowNewCodes = h('input', { type: 'checkbox' });
+  const newCodesPrompt = h('div', { class: 'ai-prompt', hidden: true },
+    h('label', { class: 'label' }, 'Prompt (when allowing new codes)'),
+    h('p', { class: 'ai-format' }, h('span', { class: 'muted' }, 'The answer format when new codes are allowed: '), h('br'), h('code', {}, ANSWER_FORMATS_NEW_CODES.paragraph)),
+  );
+  const updateNewCodesPrompt = () => {
+    // Show/hide the prompt section based on allowNewCodes checkbox
+    newCodesPrompt.hidden = !allowNewCodes.checked;
+    // When visible, show the correct format based on split mode
+    const format = byDocument.checked ? ANSWER_FORMATS_NEW_CODES.document : ANSWER_FORMATS_NEW_CODES.paragraph;
+    // The code element should be the last child
+    newCodesPrompt.lastElementChild!.textContent = format;
+  };
 
   // ---- summary and sending ----
   const summary = h('div', { class: 'ai-summary' });
@@ -267,6 +285,7 @@ function setupPanel(settings: () => AiSettings, prompts: AiPrompts, onRun: (job:
           mode: 'paragraph',
           paragraphBreak: (breakLine.checked ? 'line' : breakCustom.checked ? 'custom' : 'blank') as ParagraphBreak,
           separators: separators.value.split('\n').map((s) => s.trim()).filter(Boolean),
+          batchParagraphs: batchParagraphs.checked,
         };
 
   // Paragraph options
@@ -331,33 +350,113 @@ function setupPanel(settings: () => AiSettings, prompts: AiPrompts, onRun: (job:
       }
       codebookLines.push(lines.join('\n'));
     });
-    const codebook = codebookLines.join('\n');
+    const codebook = `Codebook:\n${codebookLines.join('\n')}`;
 
     // Add task
-    const task = j.split.mode === 'paragraph' ? (j.prompts.paragraphTask || DEFAULT_PROMPTS.paragraphTask) : (j.prompts.documentTask || DEFAULT_PROMPTS.documentTask);
+    const task = j.prompts.paragraphTask || DEFAULT_PROMPTS.paragraphTask;
 
     // Add answer format
-    const answerFormat = j.split.mode === 'paragraph' ? ANSWER_FORMATS.paragraph : ANSWER_FORMATS.document;
-
-    // Calculate text length
-    let textLength = 0;
-    const docs = j.docIds.map((id) => docById(id)!);
-    docs.forEach((doc) => {
-      textLength += doc.content.length;
-    });
-
-    // Build preview text with placeholder for actual document content
-    const placeholder = `[Document content would be inserted here - ${textLength.toLocaleString()} characters]`;
+    const answerFormat = j.allowNewCodes
+      ? (j.split.mode === 'paragraph' ? ANSWER_FORMATS_NEW_CODES.paragraph : ANSWER_FORMATS_NEW_CODES.document)
+      : (j.split.mode === 'paragraph' ? ANSWER_FORMATS.paragraph : ANSWER_FORMATS.document);
 
     if (j.split.mode === 'paragraph') {
-      // Show placeholder for all passages
-      const passageText = j.docIds.map((_, i) => `[P${i + 1}]\n${placeholder}`).join('\n\n');
-      return `${codebook}\n\n${task}\n${answerFormat}\n\nPassages:\n${passageText}`;
+      // Generate paragraphs and show them grouped by batches (respecting batchChars)
+      const { separators, paragraphBreak } = j.split;
+      const batchChars = j.batchChars;
+      const paragraphsForDoc = (doc: Doc) => {
+        // Use same paragraph logic as autoCode.ts
+        const cuts: [number, number][] = [];
+        if (paragraphBreak === 'line') {
+          for (const m of doc.content.matchAll(/\n/g)) cuts.push([m.index!, m.index! + 1]);
+        } else if (paragraphBreak === 'blank') {
+          for (const m of doc.content.matchAll(/\n[ \t]*\n\s*/g)) cuts.push([m.index!, m.index! + m[0].length]);
+        } else {
+          for (const sep of (separators ?? []).filter(Boolean)) {
+            for (const m of doc.content.matchAll(new RegExp(escapeRegex(sep), 'g'))) cuts.push([m.index!, m.index!]);
+          }
+        }
+        cuts.sort((a, b) => a[0] - b[0]);
+        const out: [number, number][] = [];
+        let from = 0;
+        for (const [end, next] of [...cuts, [doc.content.length, doc.content.length] as [number, number]]) {
+          let a = from;
+          let b = end;
+          while (a < b && /\s/.test(doc.content[a])) a++;
+          while (b > a && /\s/.test(doc.content[b - 1])) b--;
+          if (b > a) out.push([a, b]);
+          from = Math.max(from, next);
+        }
+        return out;
+      };
+
+      // Build units (paragraphs) for all documents
+      type Unit = { docId: string; start: number; end: number; content: string; docIdx: number };
+      const units: Unit[] = [];
+      j.docIds.forEach((docId, i) => {
+        const doc = docById(docId);
+        if (!doc) return;
+        const paras = paragraphsForDoc(doc);
+        paras.forEach(([start, end]) => {
+          units.push({ docId, start, end, content: doc.content.slice(start, end), docIdx: i });
+        });
+      });
+
+      // Group units into batches based on batchChars (simulating aiBatches)
+      const batches: Unit[][] = [];
+      // If batchParagraphs is false (one paragraph per request), each unit is its own batch
+      if (!j.split.batchParagraphs) {
+        batches.push(...units.map((u) => [u]));
+      } else {
+        let current: Unit[] = [];
+        let size = 0;
+        for (const u of units) {
+          const len = u.end - u.start;
+          if (current.length && size + len > batchChars) {
+            batches.push(current);
+            current = [];
+            size = 0;
+          }
+          current.push(u);
+          size += len;
+        }
+        if (current.length) batches.push(current);
+      }
+
+      // Show first batch as preview (up to 3 paragraphs from the batch)
+      // If no batches, show empty state
+      if (batches.length === 0) {
+        return `${codebook}\n\n${task}\n${answerFormat}\n\nPassages:\n[No paragraphs found]`;
+      }
+
+      // Show the first batch (what would be sent in the first request)
+      const firstBatch = batches[0];
+      const parts = firstBatch.map((u, i) => `[P${i + 1}]\n${u.content}`);
+      const previewText = parts.join('\n\n');
+
+      // Add note about batching if there are more batches
+      let note = '';
+      // When batchParagraphs is false, each paragraph is sent separately
+      if (!j.split.batchParagraphs) {
+        note = `\n\nNote: Each paragraph is sent in a separate request for more detailed analysis.`;
+      } else if (batches.length > 1) {
+        note = `\n\nNote: This is one of ${batches.length} requests. Each request sends a group of paragraphs up to ${batchChars} characters.`;
+      } else if (firstBatch.length > 3) {
+        // If first batch has many paragraphs, show an ellipsis note
+        note = `\n\nNote: This batch contains ${firstBatch.length} paragraphs. Paragraphs are grouped to stay within ${batchChars} characters per request.`;
+      }
+
+      return `${codebook}\n\n${task}\n${answerFormat}\n\nPassages:\n${previewText}${note}`;
     } else {
-      // Document mode - show placeholder
-      return `${codebook}\n\n${task}\n${answerFormat}\n\nText:\n${placeholder}`;
+      // Document mode - show actual document content
+      const doc = docById(j.docIds[0]);
+      if (!doc) return `${codebook}\n\n${task}\n${answerFormat}\n\nText:\n[Document not found]`;
+      return `${codebook}\n\n${task}\n${answerFormat}\n\nText:\n${doc.content}`;
     }
   };
+
+  // Escape regex special characters
+  const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
   const updatePreview = () => {
     const j = job();
@@ -403,6 +502,7 @@ function setupPanel(settings: () => AiSettings, prompts: AiPrompts, onRun: (job:
         paragraphTask: paragraphTask.value.trim() || DEFAULT_PROMPTS.paragraphTask,
         documentTask: documentTask.value.trim() || DEFAULT_PROMPTS.documentTask,
       },
+      allowNewCodes: allowNewCodes.checked,
     };
   };
 
@@ -415,6 +515,9 @@ function setupPanel(settings: () => AiSettings, prompts: AiPrompts, onRun: (job:
     separators.disabled = !breakCustom.checked;
     paragraphPromptSection.hidden = !isParagraphMode;
     documentPromptSection.hidden = isParagraphMode;
+    newCodesPrompt.hidden = !allowNewCodes.checked;
+    updateNewCodesPrompt();
+    updatePreview();
 
     const withExamples = j.codeIds.filter((id) => project.segments.some((seg) => seg.codeId === id)).length;
     exampleNote.textContent = j.codeIds.length ? `${withExamples} of ${j.codeIds.length} chosen codes have coded passages to share.` : '';
@@ -455,7 +558,7 @@ function setupPanel(settings: () => AiSettings, prompts: AiPrompts, onRun: (job:
       ),
     );
   };
-  for (const el of [byParagraph, byDocument, breakLine, breakBlank, breakCustom, shareExamples, perCode]) el.addEventListener('change', update);
+  for (const el of [byParagraph, byDocument, breakLine, breakBlank, breakCustom, shareExamples, perCode, allowNewCodes, batchParagraphs]) el.addEventListener('change', update);
   separators.addEventListener('input', update);
   sendBtn.addEventListener('click', () => onRun(job()));
   // Update when prompts change
@@ -482,8 +585,10 @@ function setupPanel(settings: () => AiSettings, prompts: AiPrompts, onRun: (job:
     h(
       'div',
       { class: 'ai-choices' },
-      h('label', {}, byParagraph, h('span', {}, h('strong', {}, 'Paragraph by paragraph'), ' — a document is sent one paragraph at a time.')),
+      h('label', {}, byParagraph, h('span', {}, h('strong', {}, 'Paragraph by paragraph'), ' — paragraphs are sent grouped together or one at a time.')),
       paragraphOptions,
+      h('label', { class: 'ai-check' }, batchParagraphs, ' Batch paragraphs together (up to 6000 chars per request - sends fewer requests)'),
+      h('label', { class: 'ai-check' }, h('span', { class: 'muted' }, '(uncheck to send one paragraph per request - more detailed analysis)')),
       h('label', {}, byDocument, h('span', {}, h('strong', {}, 'Whole documents'), ' — entire documents are sent (long documents in pieces).')),
     ),
     paragraphPromptSection,
@@ -491,6 +596,10 @@ function setupPanel(settings: () => AiSettings, prompts: AiPrompts, onRun: (job:
     h('label', { class: 'label ai-section' }, 'Share code examples?'),
     h('label', { class: 'ai-check' }, shareExamples, ' Share passages you already coded with the chosen codes as examples, up to ', perCode, ' per code'),
     exampleNote,
+    h('label', { class: 'label ai-section' }, 'Allow new codes?'),
+    h('label', { class: 'ai-check' }, allowNewCodes, ' Let the AI suggest new codes that are not in the codebook'),
+    h('p', { class: 'muted ai-note' }, 'When enabled, the AI can suggest new codes. You can edit the code name and description after accepting a new code suggestion.'),
+    newCodesPrompt,
     h('label', { class: 'label ai-section' }, 'Prompt preview (this will be sent to the LLM)'),
     h('div', { class: 'ai-preview-section' }, previewPrompt),
     h('label', { class: 'label ai-section' }, 'Summary'),
@@ -511,6 +620,159 @@ function setupPanel(settings: () => AiSettings, prompts: AiPrompts, onRun: (job:
 
 // ======================= review panel =======================
 
+/**
+ * A suggestion's passage within its context, shown as in the document: with line numbers, the
+ * passage highlighted in the code's color, and a pin at each end that moves that end by dragging
+ * (as when coding in the document). Clicking shows the whole context, or less of it again.
+ * `onChange` is called when a pin is let go at a new position.
+ */
+function passageView(doc: Doc, s: AiSuggestion, color: string, onChange: () => void): HTMLElement {
+  const [from, to] = s.context;
+  const starts = lineStartsOf(doc);
+  const passage = () => ({ start: s.start + (s.editStart ?? 0), end: s.end + (s.editEnd ?? 0) });
+  const text = h('div', { class: 'ai-lines' });
+  const startPin = h('div', { class: 'text-pin start', title: 'Drag to move the start of the passage' }, h('span', { class: 'text-pin-knob' }));
+  const endPin = h('div', { class: 'text-pin end', title: 'Drag to move the end of the passage' }, h('span', { class: 'text-pin-knob' }));
+  const layer = h('div', { class: 'pin-layer' }, startPin, endPin);
+  const box = h('div', { class: 'ai-sugg-text', title: 'Click to show the whole paragraph or less · drag the pins to change the passage' }, text, layer);
+  box.style.borderLeftColor = color;
+  box.style.setProperty('--pin-color', color);
+
+  // The part of the context shown: all of it, or (shortened) some words around the passage.
+  let full = false;
+  let shown: [number, number] = [from, to];
+  const near = 160;
+  const setShown = () => {
+    const { start, end } = passage();
+    if (full) return void (shown = [from, to]);
+    let a = Math.max(from, start - near);
+    if (a > from) a = Math.min(start, a + (doc.content.slice(a, start).search(/\s/) + 1 || 0));
+    let b = Math.min(to, end + near);
+    if (b < to) {
+      const cut = doc.content.slice(end, b).search(/\s\S*$/);
+      if (cut >= 0) b = end + cut;
+    }
+    shown = [a, b];
+  };
+
+  /** A piece of text that knows where it is in the document (for finding the offset under the pointer). */
+  const piece = (start: number, end: number, cls?: string, bg?: string) => {
+    const el = h(cls === 'mark' ? 'mark' : 'span', { class: cls === 'mark' ? 'ai-coded' : 'ai-context', 'data-start': String(start) }, doc.content.slice(start, end));
+    if (bg) el.style.background = bg;
+    return el;
+  };
+  const render = () => {
+    const { start, end } = passage();
+    const [a, b] = shown;
+    const first = lineOf(starts, a);
+    const last = lineOf(starts, Math.max(a, b - 1));
+    const rows: HTMLElement[] = [];
+    for (let i = first; i <= last; i++) {
+      const ls = Math.max(a, starts[i]);
+      const le = Math.min(b, i + 1 < starts.length ? starts[i + 1] - 1 : doc.content.length);
+      const lt = h('span', { class: 'ai-lt', 'data-end': String(le) });
+      if (i === first && a > from) lt.append(h('span', { class: 'ai-ellipsis' }, '…'));
+      const ms = Math.max(ls, Math.min(start, le));
+      const me = Math.max(ms, Math.min(end, le));
+      if (ms > ls) lt.append(piece(ls, ms));
+      if (me > ms) lt.append(piece(ms, me, 'mark', hexToRgba(color, 0.32)));
+      if (le > me) lt.append(piece(me, le));
+      if (i === last && b < to) lt.append(h('span', { class: 'ai-ellipsis' }, '…'));
+      rows.push(h('div', { class: 'ai-line' }, h('span', { class: 'ai-ln', 'data-n': String(i + 1) }), lt));
+    }
+    text.replaceChildren(...rows);
+    place();
+  };
+
+  /** The pins at the start of the passage's first line and the end of its last, as in the document. */
+  const place = () => {
+    const rects = [...text.querySelectorAll('mark.ai-coded')].flatMap((m) => [...m.getClientRects()]).filter((r) => r.width || r.height);
+    layer.hidden = !rects.length;
+    if (!rects.length) return;
+    const origin = box.getBoundingClientRect();
+    const firstR = rects[0];
+    const lastR = rects[rects.length - 1];
+    Object.assign(startPin.style, { left: `${firstR.left - origin.left}px`, top: `${firstR.top - origin.top}px`, height: `${firstR.height}px` });
+    Object.assign(endPin.style, { left: `${lastR.right - origin.left}px`, top: `${lastR.top - origin.top}px`, height: `${lastR.height}px` });
+  };
+  new ResizeObserver(place).observe(box);
+
+  /** The document offset under a point, or null if it is not over the shown text. */
+  const offsetAt = (x: number, y: number): number | null => {
+    const d = box.ownerDocument as Document & {
+      caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+      caretRangeFromPoint?: (x: number, y: number) => Range | null;
+    };
+    let node: Node | undefined;
+    let offset = 0;
+    if (d.caretPositionFromPoint) {
+      const p = d.caretPositionFromPoint(x, y);
+      if (p) [node, offset] = [p.offsetNode, p.offset];
+    } else if (d.caretRangeFromPoint) {
+      const r = d.caretRangeFromPoint(x, y);
+      if (r) [node, offset] = [r.startContainer, r.startOffset];
+    }
+    if (!node || !text.contains(node)) return null;
+    const el = (node.nodeType === Node.TEXT_NODE ? node.parentElement : node) as HTMLElement | null;
+    if (node.nodeType === Node.TEXT_NODE && el?.dataset.start) return Number(el.dataset.start) + offset;
+    // Past the end of a line (or on the ellipsis): the line's end.
+    const lt = el?.closest<HTMLElement>('.ai-lt') ?? el?.querySelector<HTMLElement>('.ai-lt');
+    if (!lt) return null;
+    const before = [...lt.childNodes].slice(0, offset).reverse().find((c): c is HTMLElement => c instanceof HTMLElement && !!c.dataset.start);
+    return before ? Number(before.dataset.start) + (before.textContent ?? '').length : offset === 0 ? Number(lt.querySelector<HTMLElement>('[data-start]')?.dataset.start ?? lt.dataset.end) : Number(lt.dataset.end);
+  };
+
+  // Dragging a pin moves that end of the passage character by character, within the shown text.
+  let dragged = false;
+  const drag = (which: 'start' | 'end') => (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const before = passage();
+    const win = box.ownerDocument.defaultView ?? window;
+    const body = box.ownerDocument.body;
+    layer.classList.add('dragging');
+    body.classList.add('pin-dragging');
+    const move = (ev: PointerEvent) => {
+      const at = offsetAt(ev.clientX, ev.clientY);
+      if (at === null) return;
+      const { start, end } = passage();
+      // A passage keeps at least one character; the pins cannot pass each other.
+      if (which === 'start') s.editStart = Math.max(shown[0], Math.min(at, end - 1)) - s.start;
+      else s.editEnd = Math.min(shown[1], Math.max(at, start + 1)) - s.end;
+      render();
+    };
+    const up = () => {
+      win.removeEventListener('pointermove', move);
+      win.removeEventListener('pointerup', up);
+      layer.classList.remove('dragging');
+      body.classList.remove('pin-dragging');
+      // The click after letting go does not open or close the context.
+      dragged = true;
+      win.setTimeout(() => (dragged = false), 0);
+      const now = passage();
+      if (now.start !== before.start || now.end !== before.end) onChange();
+    };
+    win.addEventListener('pointermove', move);
+    win.addEventListener('pointerup', up);
+  };
+  startPin.addEventListener('pointerdown', drag('start'));
+  endPin.addEventListener('pointerdown', drag('end'));
+
+  box.addEventListener('click', (e) => {
+    // Not while selecting text, and not on the pins.
+    if (dragged || (e.target as Element).closest('.text-pin') || box.ownerDocument.getSelection()?.toString()) return;
+    full = !full;
+    box.classList.toggle('expanded', full);
+    setShown();
+    render();
+  });
+
+  setShown();
+  render();
+  return box;
+}
+
 function reviewPanel(all: () => AiSuggestion[], job: AiJob) {
   const listeners: (() => void)[] = [];
   const changed = () => listeners.forEach((f) => f());
@@ -518,7 +780,9 @@ function reviewPanel(all: () => AiSuggestion[], job: AiJob) {
   const progressBar = h('progress', { class: 'ai-progress', max: 1, value: 0 });
   const progressText = h('span', { class: 'muted' });
   const counts = h('span', { class: 'ai-counts' });
-  const codeFilter = h('select', { class: 'field' }, h('option', { value: '' }, 'All codes'), ...job.codeIds.map((id) => h('option', { value: id }, codePath(codeById(id)!))));
+  const codeFilterOptions = [h('option', { value: '' }, 'All codes'), ...job.codeIds.map((id) => h('option', { value: id }, codePath(codeById(id)!)))];
+  if (job.allowNewCodes) codeFilterOptions.push(h('option', { value: '_new' }, 'New codes'));
+  const codeFilter = h('select', { class: 'field' }, ...codeFilterOptions);
   const statusFilter = h(
     'select',
     { class: 'field' },
@@ -533,11 +797,14 @@ function reviewPanel(all: () => AiSuggestion[], job: AiJob) {
   const message = h('p', { class: 'ai-message', hidden: true });
 
   const shown = () =>
-    all().filter((s) => (!codeFilter.value || s.codeId === codeFilter.value) && (!statusFilter.value || s.status === statusFilter.value));
+    all().filter((s) => (!codeFilter.value || s.codeId === codeFilter.value || (codeFilter.value === '_new' && s.newCode)) && (!statusFilter.value || s.status === statusFilter.value));
   const renderCounts = () => {
     const s = all();
     const n = (st: AiSuggestion['status']) => s.filter((x) => x.status === st).length;
-    counts.textContent = `${s.length} suggestion${s.length === 1 ? '' : 's'} · ${n('accepted')} fit · ${n('rejected')} do not fit · ${n('open')} not decided`;
+    const newCodes = s.filter((x) => x.newCode).length;
+    let text = `${s.length} suggestion${s.length === 1 ? '' : 's'} · ${n('accepted')} fit · ${n('rejected')} do not fit · ${n('open')} not decided`;
+    if (newCodes > 0) text += ` · ${newCodes} new code${newCodes === 1 ? '' : 's'}`;
+    counts.textContent = text;
   };
   const setStatus = (items: AiSuggestion[], status: AiSuggestion['status']) => {
     for (const s of items) s.status = status;
@@ -546,45 +813,43 @@ function reviewPanel(all: () => AiSuggestion[], job: AiJob) {
   };
 
   const card = (s: AiSuggestion): HTMLElement => {
-    const code = codeById(s.codeId);
     const doc = getDoc(s.docId);
-    if (!code || !doc) return h('div', {});
-    // The coded sentences, marked within their paragraph (shortened around them until expanded).
-    const [from, to] = s.context;
-    const before = doc.content.slice(from, s.start);
-    const after = doc.content.slice(s.end, to);
-    const el = h('div', { class: `ai-sugg ${s.status}` });
+    if (!doc) return h('div', {});
+    // For new codes, we create a temporary code object with the suggested name
+    const newCode = s.newCode;
+    const code = newCode ? { id: s.codeId, name: newCode.name, color: '#6b7280', parentId: undefined, order: 0 } : codeById(s.codeId);
+    if (!code) return h('div', {});
+    const el = h('div', { class: `ai-sugg ${s.status} ${newCode ? 'new-code' : ''}` });
     const toggle = (st: AiSuggestion['status']) => () => {
       s.status = s.status === st ? 'open' : st;
       el.replaceWith(card(s));
       renderCounts();
       changed();
     };
-    const quote = h('blockquote', { class: 'ai-sugg-text', title: 'Click to show the whole paragraph or less', style: { borderLeftColor: code.color } });
-    const renderQuote = (full: boolean) => {
-      const near = 160;
-      const pre = full || before.length <= near ? before : `...${before.slice(-near).replace(/^\S*\s/, '')}`;
-      const post = full || after.length <= near ? after : `${after.slice(0, near).replace(/\s\S*$/, '')}...`;
-      quote.replaceChildren(
-        h('span', { class: 'ai-context' }, pre),
-        h('mark', { class: 'ai-coded', style: { background: hexToRgba(code.color, 0.25) } }, doc.content.slice(s.start, s.end)),
-        h('span', { class: 'ai-context' }, post),
-      );
+    // Where the passage is (updated when it is changed with the pins).
+    const where = h('span', { class: 'muted ai-sugg-where' });
+    const edited = () => !!(s.editStart || s.editEnd);
+    const showWhere = () => {
+      where.textContent = `${doc.name} ${lineLabel(doc, s.start + (s.editStart ?? 0), s.end + (s.editEnd ?? 0))}${edited() ? ' · changed' : ''}`;
+      where.title = edited() ? 'You changed the passage the AI suggested' : '';
     };
-    renderQuote(false);
-    quote.addEventListener('click', () => renderQuote(quote.classList.toggle('expanded')));
+    showWhere();
+    const quote = passageView(doc, s, code.color, showWhere);
+
     el.append(
       h(
         'div',
         { class: 'ai-sugg-head' },
         h('span', { class: 'swatch', style: { background: code.color } }),
-        h('strong', { class: 'ai-sugg-code', title: codePath(code) }, codePath(code)),
+        h('strong', { class: 'ai-sugg-code', title: newCode ? 'New code suggested by AI' : codePath(code) }, newCode ? `New code: ${newCode.name}` : codePath(code)),
         s.alreadyCoded ? h('span', { class: 'ai-tag', title: 'Your coding already has this code here' }, 'already coded') : null,
+        newCode ? h('span', { class: 'ai-tag', title: 'This code is not in your codebook yet' }, 'new code') : null,
         h('span', { class: 'grow' }),
-        h('span', { class: 'muted ai-sugg-where' }, `${doc.name} ${lineLabel(doc, s.start, s.end)}`),
+        where,
       ),
       quote,
       ...(s.reason ? [h('p', { class: 'ai-sugg-reason' }, s.reason)] : []),
+      ...(newCode && newCode.description ? [h('p', { class: 'ai-sugg-reason' }, newCode.description)] : []),
       h(
         'div',
         { class: 'ai-sugg-actions' },
@@ -643,14 +908,15 @@ function reviewPanel(all: () => AiSuggestion[], job: AiJob) {
       changed();
     },
     finished(text: string, error = false) {
-      progressBar.hidden = true;
+      // Keep progress bar visible - set to completed state
+      progressBar.value = progressBar.max;
       if (!all().length && !text) text = 'The AI found no passages that the chosen codes fit.';
       if (text) {
         message.textContent = text;
         message.className = `ai-message${error ? ' error' : ''}`;
         message.hidden = false;
       }
-      progressText.textContent = '';
+      progressText.textContent = 'Complete';
       render();
     },
   };

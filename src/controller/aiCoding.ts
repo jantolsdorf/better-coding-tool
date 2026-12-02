@@ -132,11 +132,10 @@ export function applyAccepted(list: AiSuggestion[]): boolean {
   if (!accepted.length) return false;
   const res = applyAiSuggestions(accepted);
   const total = res.added + res.extended;
-  toast(
-    total
-      ? `Coded ${total} passage${total === 1 ? '' : 's'} from the AI suggestions${res.extended ? ` (${res.extended} extended an existing segment)` : ''}. Undo reverts it.`
-      : 'All accepted passages were already coded.',
-    6000,
-  );
+  const messages: string[] = [];
+  if (res.newCodes > 0) messages.push(`Created ${res.newCodes} new code${res.newCodes === 1 ? '' : 's'}`);
+  if (total > 0) messages.push(`coded ${total} passage${total === 1 ? '' : 's'}`);
+  if (res.extended > 0) messages.push(`${res.extended} extended an existing segment`);
+  toast(messages.length ? messages.join(', ') + '. Undo reverts it.' : 'All accepted passages were already coded.', 6000);
   return true;
 }

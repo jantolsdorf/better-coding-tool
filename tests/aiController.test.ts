@@ -48,10 +48,11 @@ describe('runAiJob', () => {
     job = {
       codeIds: [codeForPath('Trust').id],
       docIds: [doc.id],
-      split: { mode: 'paragraph', paragraphBreak: 'blank', separators: [] },
+      split: { mode: 'paragraph', paragraphBreak: 'blank', separators: [], batchParagraphs: false },
       examplesPerCode: 0,
       batchChars: 20, // one paragraph per request
       prompts,
+      allowNewCodes: false,
     };
   });
 
