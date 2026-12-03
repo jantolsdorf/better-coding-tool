@@ -1,0 +1,40 @@
+.search-summary {
+  margin: 2px 0 4px;
+}
+.search-doc .tree-name {
+  font-weight: 500;
+}
+.search-hit {
+  display: flex;
+  gap: 6px;
+  padding: 2px 8px 2px 30px;
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.search-hit:hover {
+  background: var(--hover, rgba(127, 127, 127, 0.12));
+}
+.search-ln {
+  flex: none;
+  min-width: 2.5em;
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.search-text {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  word-break: break-word;
+}
+.search-text mark {
+  background: rgba(250, 204, 21, 0.55);
+  color: inherit;
+  border-radius: 2px;
+}
+.search-more {
+  margin: 2px 0 6px 30px;
+  align-self: flex-start;
+}

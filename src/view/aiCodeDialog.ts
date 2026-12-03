@@ -579,7 +579,7 @@ function setupPanel(settings: () => AiSettings, prompts: AiPrompts, onRun: (job:
     ),
     codeList,
     h('p', { class: 'muted ai-note' }, 'The AI decides by each code\'s name and definition (code details → Description). Codes without a definition are guessed from the name.'),
-    h('label', { class: 'label ai-section ac-docs-label' }, h('span', { class: 'grow' }, 'Documents to apply codes to'), h('label', { class: 'ac-all' }, docs.allBox, ' All documents')),
+    h('label', { class: 'label ai-section ac-docs-label' }, h('span', { class: 'grow' }, 'Documents to apply codes to'), docs.count),
     docs.list,
     h('label', { class: 'label ai-section' }, 'Document processing'),
     h(

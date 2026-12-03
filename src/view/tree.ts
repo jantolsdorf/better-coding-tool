@@ -1,6 +1,7 @@
 // The document list: folders and documents, with drag and drop to move them or add files, and
 // multiple selection to move or delete several at once.
 
+import { docSearchActive, docSearchResults, initDocSearch } from './docSearch';
 import './tree.css';
 import {
   addTextFiles,
@@ -57,10 +58,12 @@ export const clearDocSelection = () => selection.clear();
 export function initTree(container: HTMLElement) {
   // Dropping on empty space in the tree moves things to the top level.
   makeDropTarget(container, null);
+  initDocSearch(() => lastContainer && renderTree(lastContainer));
 }
 
 export function renderTree(container: HTMLElement) {
   lastContainer = container;
+  if (docSearchActive()) return container.replaceChildren(...docSearchResults());
   selection.prune(new Set([...project.docs.map((d) => `doc:${d.id}`), ...project.folders.map((f) => `folder:${f.id}`)]));
   const selectBtn = byId('btn-select-docs');
   selectBtn?.classList.toggle('on', selection.active);

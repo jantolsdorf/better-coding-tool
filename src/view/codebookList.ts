@@ -33,7 +33,8 @@ import {
   segmentCounts,
   subtreeOf,
 } from '../model/codes';
-import { docsInTreeOrder, folderPath } from '../model/documents';
+import { docsInTreeOrder } from '../model/documents';
+import { docChecklist } from './docChecklist';
 import { commitUI, project, ui } from '../model/state';
 import type { Code } from '../model/types';
 import { byName } from '../model/util';
@@ -626,6 +627,9 @@ function makeReorderTarget(row: HTMLElement, c: Code) {
  * The documents part of the filter options: whether the counts cover all documents, the open
  * one or chosen ones, and whether only codes coded there are shown.
  */
+/** The search text of the "Coded in" document list, kept while the menu is drawn again. */
+const scopeSearch = { query: '' };
+
 export function renderDocScope(el: HTMLElement) {
   const docs = docsInTreeOrder();
   const chosen = new Set(ui.codeDocIds.filter((id) => docs.some((d) => d.id === id)));
@@ -648,36 +652,12 @@ export function renderDocScope(el: HTMLElement) {
     );
   const list =
     ui.codeDocScope === 'chosen'
-      ? h(
-          'div',
-          { class: 'filter-docs' },
-          ...docs.map((d) => {
-            const path = folderPath(d.folderId);
-            return h(
-              'label',
-              { class: 'view-item', title: path ? `${path} / ${d.name}` : d.name },
-              h('input', {
-                type: 'checkbox',
-                checked: chosen.has(d.id),
-                onChange: (e: Event) => {
-                  if ((e.target as HTMLInputElement).checked) chosen.add(d.id);
-                  else chosen.delete(d.id);
-                  setCodeDocScope({ codeDocIds: docs.filter((x) => chosen.has(x.id)).map((x) => x.id) });
-                },
-              }),
-              h('span', { class: 'grow filter-doc-name' }, d.name),
-            );
-          }),
-        )
-      : null;
-  const all =
-    ui.codeDocScope === 'chosen' && docs.length > 1
-      ? h(
-          'div',
-          { class: 'filter-docs-quick' },
-          h('button', { type: 'button', class: 'btn small', onClick: () => setCodeDocScope({ codeDocIds: docs.map((d) => d.id) }) }, 'All'),
-          h('button', { type: 'button', class: 'btn small', onClick: () => setCodeDocScope({ codeDocIds: [] }) }, 'None'),
-        )
+      ? docChecklist({
+          chosen,
+          search: scopeSearch,
+          listClass: 'filter-docs',
+          onChange: () => setCodeDocScope({ codeDocIds: docs.filter((x) => chosen.has(x.id)).map((x) => x.id) }),
+        })
       : null;
   // Keep the list's scroll position when it is drawn again after ticking a document.
   const scrollTop = el.querySelector('.filter-docs')?.scrollTop ?? 0;
@@ -686,7 +666,6 @@ export function renderDocScope(el: HTMLElement) {
     radio('all', 'All documents', 'Count coded segments in all documents'),
     radio('open', 'Open document', 'Count coded segments in the open document only (follows the document you open)'),
     radio('chosen', 'Chosen documents…', 'Count coded segments in the documents ticked below'),
-    all,
     list,
     h(
       'label',

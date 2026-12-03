@@ -47,7 +47,7 @@ export function autoCodeTab(close: () => void): HTMLElement {
   );
 
   // ---- documents ----
-  const { chosen, allBox, list: docList } = docPicker(() => update());
+  const { chosen, count: docCount, list: docList } = docPicker(() => update());
 
   // ---- preview and applying ----
   const preview = h('div', { class: 'ac-preview' });
@@ -136,7 +136,7 @@ export function autoCodeTab(close: () => void): HTMLElement {
     h('label', { class: 'label' }, 'What to code'),
     h('div', { class: 'ac-row' }, h('label', {}, scopeOcc, ' Each occurrence'), h('label', {}, scopePara, ' The paragraph containing it')),
     paragraphOptions,
-    h('label', { class: 'label ac-docs-label' }, h('span', { class: 'grow' }, 'Documents'), h('label', { class: 'ac-all' }, allBox, ' All documents')),
+    h('label', { class: 'label ac-docs-label' }, h('span', { class: 'grow' }, 'Documents'), docCount),
     docList,
     h('label', { class: 'label' }, 'Preview'),
     preview,

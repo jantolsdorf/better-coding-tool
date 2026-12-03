@@ -133,6 +133,15 @@ export function setNamedHighlight(name: string, range: Range | null, priority: n
   registry().set(name, hl);
 }
 
+/** Several ranges under one highlight name (none removes it). */
+export function setNamedHighlights(name: string, ranges: Range[], priority: number) {
+  if (!hlSupported) return;
+  if (!ranges.length) return registry().delete(name);
+  const hl = newHighlight(...ranges);
+  hl.priority = priority;
+  registry().set(name, hl);
+}
+
 /** Colors the coded passages of the active coding in their code's color. */
 export function applyHighlights(doc: Doc | null) {
   if (!hlSupported) return;
@@ -181,15 +190,21 @@ export function setHoverRange(start: number | null, end = 0, color?: string) {
   setNamedHighlight('qc-hover', range, 20);
 }
 
-/** Scrolls a passage of the open document into view and flashes it. */
-export function focusSegment(start: number, end: number) {
-  if (!renderedDocId) return;
+/** Scrolls a passage of the open document into view (if it is not) and returns its range. */
+export function scrollToPassage(start: number, end: number): Range {
   const range = rangeFor(start, end);
   const r = range.getBoundingClientRect();
   const sr = scrollEl.getBoundingClientRect();
   if (r.top < sr.top + 40 || r.bottom > sr.bottom - 20) {
     scrollEl.scrollBy({ top: r.top - sr.top - 90, behavior: 'smooth' });
   }
+  return range;
+}
+
+/** Scrolls a passage of the open document into view and flashes it. */
+export function focusSegment(start: number, end: number) {
+  if (!renderedDocId) return;
+  const range = scrollToPassage(start, end);
   setNamedHighlight('qc-flash', range, 30);
   clearTimeout(flashTimer);
   flashTimer = window.setTimeout(() => setNamedHighlight('qc-flash', null, 0), 1400);

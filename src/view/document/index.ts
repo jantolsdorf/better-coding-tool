@@ -22,6 +22,7 @@ import { comparedColumns, TEXT_KEY } from '../../model/table';
 import type { Doc } from '../../model/types';
 import { h } from '../dom';
 import { closeCodeBox, initCodeBox } from './codeBox';
+import { closeFind, createFindBar, findOpen, openFind, refreshFind } from './find';
 import { hidePins, initPins } from './pins';
 import { createMinimap, scheduleMinimap } from './minimap';
 import { buildColumns, layoutColumns, makeColumnDraggable, makeResizable, scheduleLayout, setFixedWidth } from './columns';
@@ -52,6 +53,8 @@ export function initDocumentView(el: HTMLElement, empty: HTMLElement) {
   root = el;
   headerEl = h('div', { class: 'viewer-header' });
   root.append(headerEl, h('div', { class: 'viewer-body' }, createTextArea(), createMinimap()), empty);
+  // The find bar drops down from the text column's header, under its Find button.
+  textHeadActions.parentElement!.append(createFindBar());
   makeColumnDraggable(textCol, TEXT_KEY);
   makeResizable(textCol, setTextWidth);
   initCodeBox();
@@ -69,6 +72,7 @@ export function renderDocumentView() {
     closeCodeBox();
     hidePins();
     clearText();
+    closeFind();
     scheduleMinimap(null);
     return;
   }
@@ -84,6 +88,7 @@ export function renderDocumentView() {
   applyHighlights(doc);
   layoutColumns();
   scheduleMinimap(doc.id);
+  refreshFind();
 }
 
 /** The text column's header button that colors all coded text (otherwise only on hover). */
@@ -92,6 +97,7 @@ function renderTextHead() {
   textCol.style.setProperty('--text-zoom', String(ui.textZoom));
   const zoom = Math.round(ui.textZoom * 100);
   textHeadActions.replaceChildren(
+    h('button', { class: 'icon-btn head-btn toggle find-btn' + (findOpen() ? ' on' : ''), title: 'Find in this document (⌘F / Ctrl+F)', onClick: () => (findOpen() ? closeFind() : openFind()) }, '🔍 Find'),
     h(
       'span',
       { class: 'text-zoom', title: 'Text size' },

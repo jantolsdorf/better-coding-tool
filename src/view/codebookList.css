@@ -400,17 +400,12 @@
 .filter-docs {
   max-height: 180px;
   overflow-y: auto;
-  margin: 0 0 4px 22px;
+  margin: 0 0 4px 0;
 }
 .filter-doc-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.filter-docs-quick {
-  display: flex;
-  gap: 4px;
-  margin: 2px 0 4px 28px;
 }
 /* Above the codes while the counts cover only some documents. */
 .code-scope-notice {
@@ -429,4 +424,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+#filter-doc-scope .doc-checklist {
+  margin: 0 0 4px 22px;
 }

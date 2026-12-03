@@ -673,3 +673,55 @@ body.resizing .col-resizer:hover {
   font-size: 12px;
   white-space: nowrap;
 }
+
+/* Find in the open document: drops down from the text header, under its Find button. */
+.find-bar {
+  position: absolute;
+  top: calc(100% + 2px);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  background: var(--panel, var(--head));
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: normal;
+  cursor: default;
+}
+.find-bar[hidden] {
+  display: none;
+}
+.find-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.find-bar .field {
+  width: 240px;
+  padding-right: 72px;
+}
+.find-bar.no-match .field {
+  border-color: #dc2626;
+}
+.find-count {
+  position: absolute;
+  right: 8px;
+  font-size: 11px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.find-bar .icon-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+::highlight(qc-find) {
+  background-color: rgba(250, 204, 21, 0.45);
+}
+::highlight(qc-find-current) {
+  background-color: rgba(249, 115, 22, 0.7);
+}

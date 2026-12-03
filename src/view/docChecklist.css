@@ -1,0 +1,35 @@
+.doc-checklist-tools {
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.doc-checklist-tools .field {
+  flex: 1;
+  min-width: 0;
+}
+.doc-checklist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.doc-checklist-doc,
+.doc-checklist-folder {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.doc-checklist-doc {
+  cursor: pointer;
+}
+.doc-checklist-folder {
+  color: var(--muted);
+  font-weight: 500;
+}
+.doc-checklist-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-checklist-empty {
+  padding: 2px 4px;
+}
