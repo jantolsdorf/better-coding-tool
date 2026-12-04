@@ -1,7 +1,6 @@
 // The whole page: sets up every view once, and re-renders them all whenever the state changes.
 
 import { renderCodebook } from './codebookList';
-import { renderCoderList } from './coderList';
 import { initDocumentView, renderDocumentView, setViewerPopoutHandler } from './document';
 import { applyMainLayout, initMainLayout } from './layout';
 import { initSegmentList, renderSegmentList } from './segmentList';
@@ -17,7 +16,6 @@ const $ = (id: string) => document.getElementById(id)!;
 
 let treeEl: HTMLElement;
 let codebookEl: HTMLElement;
-let codersEl: HTMLElement;
 let segmentsEl: HTMLElement;
 let sidebar: HTMLElement;
 let layout: HTMLElement;
@@ -42,7 +40,6 @@ export function togglePopout(key: string) {
 export function initApp() {
   treeEl = $('tree');
   codebookEl = $('codebook');
-  codersEl = $('coders');
   segmentsEl = $('segments-list');
   sidebar = document.querySelector<HTMLElement>('.sidebar')!;
   layout = document.querySelector<HTMLElement>('.layout')!;
@@ -83,7 +80,6 @@ export function renderApp() {
   layout.classList.toggle('segments-hidden', ui.segmentsHidden);
   keepScroll(treeEl, () => renderTree(treeEl));
   keepScroll(codebookEl, () => renderCodebook(codebookEl));
-  renderCoderList(codersEl);
   renderDocumentView();
   keepScroll(segmentsEl, () => renderSegmentList(segmentsEl, segmentsCount, segmentsTitle));
   // ⧉ opens a part in a separate window; in that window the same button brings it back.

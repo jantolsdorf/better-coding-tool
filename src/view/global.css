@@ -471,10 +471,6 @@ kbd {
 }
 .panel.codes {
   flex: 1 1 35%;
-}
-.panel.coders {
-  flex: 0 1 auto;
-  max-height: 30%;
   border-bottom: none;
 }
 .panel-head {
@@ -587,8 +583,8 @@ mark {
   width: 12px;
   flex: none;
   color: var(--muted);
-  
   text-align: center;
+  margin-right: 5px;
 }
 .swatch-input {
   width: 18px;
@@ -647,7 +643,7 @@ body.resizing {
   }
 }
 dialog.modal {
-  border: none;
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: 0;
   width: min(720px, 92vw);
@@ -692,6 +688,10 @@ dialog.modal::backdrop {
   border-radius: 6px;
   padding: 6px 9px;
   background: var(--surface);
+  color: var(--text);
+}
+.field::placeholder {
+  color: var(--muted);
 }
 select.field {
   width: auto;

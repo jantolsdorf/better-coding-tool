@@ -50,14 +50,14 @@ export function setPanelSizes(sizes: number[] | null) {
 export function switchCoderTo(name: string) {
   if (name === project.coderName) return;
   switchCoder(name);
-  toast(`Now coding as “${name}”. The previous coding is under “Other coders”.`);
+  toast(`Now coding as “${name}”. The previous coding is in the Coder ▾ menu.`);
 }
 
 /** Asks for the name of a new coder and switches to them. */
 export async function addCoderInteractive() {
   const name = await askText({
     title: 'New coder',
-    message: 'Every coder has their own coding. Yours moves to “Other coders”, and you start the new coder’s coding.',
+    message: 'Every coder has their own coding. Yours stays in the Coder ▾ menu, and you start the new coder’s coding.',
     label: 'Name',
     placeholder: 'e.g. Anna',
     okLabel: 'Add and code as this coder',

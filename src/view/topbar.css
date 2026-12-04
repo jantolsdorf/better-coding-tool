@@ -21,18 +21,56 @@
   text-overflow: ellipsis;
 }
 .coder-list {
-  min-width: 260px;
+  width: max-content;
+  min-width: 340px;
+  max-width: min(520px, 90vw);
   padding: 6px;
 }
+.coder-list .coder-row {
+  gap: 2px;
+  padding: 0;
+}
 .coder-list button.coder-item {
-  flex: 1;
-  width: 100%;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  text-align: left;
+}
+/* The rename and remove buttons: small, beside the name (not full width like menu items). */
+.coder-list .coder-row button.icon-btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--muted);
+}
+.coder-list .coder-row button.icon-btn:hover {
+  color: var(--text);
+  background: var(--hover);
 }
 .coder-item-label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 12px;
   width: 100%;
+  min-width: 0;
+}
+.coder-item-label .grow {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.coder-item-label .muted {
+  flex: none;
+  white-space: nowrap;
+}
+.coder-check {
+  flex: none;
 }
 .coder-check {
   width: 14px;

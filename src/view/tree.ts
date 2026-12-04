@@ -81,7 +81,7 @@ export function renderTree(container: HTMLElement) {
     h('span', { class: 'badge' }, String(project.docs.length)),
   );
   makeDropTarget(rootRow, null);
-  const rows = [rootRow, ...renderChildren(null, 1)];
+  const rows = [rootRow, ...renderChildren(null, 0)];
   selection.order = rows.flatMap((r) => (r.dataset.key ? [r.dataset.key] : []));
   if (!project.docs.length && !project.folders.length) {
     rows.push(h('p', { class: 'muted pad' }, 'Add .txt files with “+ Files” or drop them here.'));
@@ -102,7 +102,7 @@ function expandAllButton(): HTMLElement {
         toggleAllFoldersCollapsed();
       },
     },
-    close ? '⊟' : '⊞',
+    close ? '⊟ Collapse All' : '⊞ Expand All',
   );
 }
 
@@ -180,7 +180,7 @@ function folderRow(f: Folder, depth: number) {
           setFolderCollapsed(f.id, !collapsed);
         },
       },
-      collapsed ? '▸' : '▾',
+      h('i', { class: collapsed ? 'fa-solid fa-chevron-right' : 'fa-solid fa-chevron-down' }),
     ),
     h('span', { class: 'tree-icon' }, collapsed ? '📁' : '📂'),
     h('span', { class: 'tree-name' }, f.name),

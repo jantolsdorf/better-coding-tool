@@ -82,7 +82,7 @@ export function buildProjectZip() {
     'README.txt': strToU8(
       'Exported from Better Coding Tool on ' + new Date().toLocaleString() + '.\n\n' +
         `${PROJECT_JSON}  - the complete project (documents, folders, codebook, coding of all coders).\n` +
-        '                Import this zip (or the json) with "Import project" or "Other coders > Import".\n' +
+        '                Import this zip (or the json) with "Import project" or "Compare > Add a coder to compare".\n' +
         'documents/    - the text files in their folder structure.\n' +
         'codebook.csv  - the codes with colors and descriptions.\n',
     ),

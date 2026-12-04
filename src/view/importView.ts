@@ -21,7 +21,7 @@ export class ImportView {
         return purpose === 'open'
             ? choose({
                 title: `“${fileName}” contains coding by ${users.length} people. Which one are you?`,
-                message: 'Everyone else is added under “Other coders” for comparison.',
+                message: 'Everyone else is added as another coder (Coder ▾) for comparison.',
                 choices: [...choices, { label: 'I’m none of them', value: null }],
             })
             : choose({

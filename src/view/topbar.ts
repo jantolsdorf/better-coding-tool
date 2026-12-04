@@ -25,6 +25,7 @@ import {
   importCoderInteractive,
   importProjectInteractive,
 } from '../controller/transfer';
+import { removeCoderInteractive } from '../controller/comparison';
 import { canRedo, canUndo, project, savedBytes, ui } from '../model/state';
 import type { UIState } from '../model/types';
 import { clearCodeSelection, copySelectedCodes, deleteSelectedCodes, renderDocScope, setCodebookFilter } from './codebookList';
@@ -112,7 +113,6 @@ export function initTopbar() {
       if (copySelectedCodes()) e.preventDefault();
     }
   }));
-  onClick('btn-import-coder', importCoderInteractive);
 
   // Import and export
   onClick('btn-compare-coder', importCoderInteractive);
@@ -223,6 +223,13 @@ export function renderTopbar() {
     : 'A downloaded copy contains all your changes.';
 }
 
+/** Removes another coder: with their coding (after asking), or only from the list if they have none. */
+function removeCoder(name: string) {
+  const x = project.externalCodings.find((e) => e.coderName === name);
+  if (x && (x.segments.length || x.memos.length)) removeCoderInteractive(x);
+  else forgetCoderNow(name);
+}
+
 /** The coder menu: everyone coding in this project (switch with a click), a new coder, renaming. */
 function renderCoderMenu() {
   coderBtn.replaceChildren(h('span', { class: 'muted' }, 'Coder '), h('strong', {}, project.coderName || 'Your name'), ' ▾');
@@ -242,9 +249,8 @@ function renderCoderMenu() {
           current ? 'You are coding as this coder' : `Code as “${c.name}” from now on (earlier codes keep their author)`,
           () => switchCoderTo(c.name),
         ),
-        !current && !c.segments && !c.memos
-          ? h('button', { class: 'icon-btn', title: `Remove “${c.name}” from the list`, onClick: (e: MouseEvent) => (e.stopPropagation(), forgetCoderNow(c.name)) }, '✕')
-          : null,
+        current ? null : h('button', { class: 'icon-btn', title: `Rename “${c.name}” (an existing name merges the two)`, onClick: (e: MouseEvent) => (e.stopPropagation(), renameCoderInteractive(c.name)) }, '✎'),
+        current ? null : h('button', { class: 'icon-btn', title: c.segments || c.memos ? `Remove “${c.name}” and their coding` : `Remove “${c.name}” from the list`, onClick: (e: MouseEvent) => (e.stopPropagation(), removeCoder(c.name)) }, h('i', { class: 'fa-solid fa-trash', 'aria-hidden': 'true' })),
       );
     }),
     h('div', { class: 'menu-sep' }),
