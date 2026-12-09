@@ -26,9 +26,16 @@
   gap: 8px;
   margin-top: 20px;
 }
-.home-title {
+.home-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 28px;
   margin-bottom: 8px;
+}
+.home-title {
+  margin: 0;
   font-size: 15px;
 }
 .home-list {
@@ -81,12 +88,24 @@
 .home-card-tools .icon-btn.danger:hover {
   color: var(--danger);
 }
-.home-empty {
-  padding: 24px;
-  text-align: center;
+.home-body {
+  padding: 16px;
   background: var(--surface);
   border: 1px dashed var(--border);
   border-radius: 8px;
+}
+.home-empty {
+  margin: 8px 0 16px;
+  text-align: center;
+}
+.home-body-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.home-body-actions + .home-list {
+  margin-top: 16px;
 }
 .home-note {
   margin-top: 20px;

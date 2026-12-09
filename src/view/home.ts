@@ -2,7 +2,6 @@
 // bar), to open, create, import, rename, copy, download or delete them.
 
 import './home.css';
-import { addSampleDocument } from '../controller/documents';
 import {
   deleteProjectInteractive,
   downloadProject,
@@ -13,8 +12,7 @@ import {
   openProjectInteractive,
   renameProjectInteractive,
 } from '../controller/projects';
-import { emptyProject } from '../model/parse';
-import { currentProjectId, lastOpenedProjectId, projectList, storeNewProject, type ProjectMeta } from '../model/state';
+import { currentProjectId, lastOpenedProjectId, projectList, type ProjectMeta } from '../model/state';
 import { h } from './dom';
 import { openFaqDialog } from './faqDialog';
 import { openLicensesDialog } from './licensesDialog';
@@ -57,6 +55,8 @@ function content(): HTMLElement[] {
   const projects = projectList();
   const last = lastOpenedProjectId();
   const btn = (label: string, cls: string, onClick: () => void, title = '') => h('button', { type: 'button', class: `btn ${cls}`, title, onClick }, label);
+  const importBtn = (label: string, title: string) => btn(label, '', importProjectsInteractive, title);
+  const fa = (cls: string) => h('i', { class: cls, 'aria-hidden': 'true' });
   return [
     h(
       'header',
@@ -64,25 +64,34 @@ function content(): HTMLElement[] {
       h('h1', {}, 'Better Coding Tool'),
       h('p', { class: 'muted' }, 'Qualitative coding of interviews and pictures, right in your browser. Everything stays on this computer: no account, no servers.'),
     ),
+    h('div', { class: 'home-actions' }, h('span', { class: 'grow' }), btn('FAQ', 'ghost', openFaqDialog), btn('Licenses', 'ghost', openLicensesDialog)),
     h(
       'div',
-      { class: 'home-actions' },
-      btn('＋ New project', 'primary', newProjectInteractive),
-      btn('Import projects…', '', importProjectsInteractive, 'Add projects from files: this app’s export (.zip or .json), a zip of all projects, or a REFI-QDA project (.qdpx) from MAXQDA, NVivo, ATLAS.ti and others'),
-      btn('Download all projects', '', exportAllProjects, 'All projects in one zip, to keep as a backup or to move to another computer'),
+      { class: 'home-title-row' },
+      h('h2', { class: 'home-title' }, projects.length ? `Your projects (${projects.length})` : 'Your projects'),
       h('span', { class: 'grow' }),
-      btn('FAQ', 'ghost', openFaqDialog),
-      btn('Licenses', 'ghost', openLicensesDialog),
+      projects.length
+        ? h(
+            'button',
+            { type: 'button', class: 'btn small', title: 'All projects in one zip, to keep as a backup or to move to another computer', onClick: exportAllProjects },
+            fa('fa-solid fa-download'),
+            ' Download all projects',
+          )
+        : null,
     ),
-    h('h2', { class: 'home-title' }, projects.length ? `Your projects (${projects.length})` : 'Your projects'),
-    projects.length
-      ? h('div', { class: 'home-list' }, ...projects.map((m) => projectCard(m, m.id === last)))
-      : h(
-          'div',
-          { class: 'home-empty' },
-          h('p', {}, 'No projects yet. Create one, import a project file, or try a sample interview.'),
-          btn('Try a sample interview', '', trySample),
-        ),
+    h(
+      'div',
+      { class: 'home-body' },
+      projects.length ? null : h('p', { class: 'home-empty' }, 'No projects yet. Start a new project or import one from a file.'),
+      h(
+        'div',
+        { class: 'home-body-actions' },
+        btn('＋ New project', 'primary', newProjectInteractive),
+        importBtn('Import a project of this app (.zip, .json)…', 'A project exported from this app, or a zip of all projects'),
+        importBtn('Import from MAXQDA, NVivo, ATLAS.ti… (.qdpx)', 'A REFI-QDA project (.qdpx) exported from MAXQDA, NVivo, ATLAS.ti, QualCoder and others'),
+      ),
+      projects.length ? h('div', { class: 'home-list' }, ...projects.map((m) => projectCard(m, m.id === last))) : null,
+    ),
     h('p', { class: 'muted small home-note' }, 'Projects are saved in this browser only. Download them regularly to keep a backup — clearing the browser’s data for this site deletes them.'),
   ];
 }
@@ -124,9 +133,4 @@ function projectCard(m: ProjectMeta, isLast: boolean): HTMLElement {
       icon('fa-solid fa-trash', 'Delete this project permanently…', () => deleteProjectInteractive(m.id), true),
     ),
   );
-}
-
-async function trySample() {
-  const id = await storeNewProject(emptyProject(), 'Sample project');
-  if (await openProjectInteractive(id)) addSampleDocument();
 }

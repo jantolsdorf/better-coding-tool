@@ -105,6 +105,7 @@ export async function storeNewProject(p: Project, name: string): Promise<string>
   await dbPut('project', projectKey(id), json);
   metas.push(metaFor(id, uniqueProjectName(name), json, p));
   await writeMetas();
+  emit();
   return id;
 }
 
