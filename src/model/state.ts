@@ -3,49 +3,260 @@
 // storage), change notification, and undo/redo.
 
 import { ensureGuids } from './guids';
-import { dbGet, dbPut } from './db';
+import { dbDelete, dbGet, dbPut } from './db';
 import { emptyProject, parseProject } from './parse';
 import type { Project, UIState } from './types';
 
-/** Where projects were saved before the browser database (moved there once, see loadSavedProject). */
+/** Where the project was saved before the browser database (moved there once, see loadProjectList). */
 const LEGACY_PROJECT_KEY = 'bct:project:v1';
-const PROJECT_DB_KEY = 'current';
+/** The single project of versions before multiple projects (moved to a project of its own). */
+const LEGACY_DB_KEY = 'current';
+/** The list of projects (ProjectMeta[]), in the database's project store. */
+const META_KEY = 'meta';
+const projectKey = (id: string) => `p:${id}`;
 const UI_KEY = 'bct:ui:v1';
+/** The view state of one project (see PROJECT_UI_KEYS). */
+const projectUiKey = (id: string) => `bct:ui:project:${id}`;
+const LAST_PROJECT_KEY = 'bct:last-project';
+
+/** A project in the list (the home screen shows these without loading the projects). */
+export interface ProjectMeta {
+  id: string;
+  name: string;
+  createdAt: string;
+  openedAt: string;
+  updatedAt: string;
+  /** Size of the stored project. */
+  bytes: number;
+  docs: number;
+  coderName: string;
+  /** The pictures it uses (so unused pictures can be removed without loading every project). */
+  imageIds: string[];
+}
+
+let metas: ProjectMeta[] = [];
+let currentId: string | null = null;
+/** All projects, most recently opened first. */
+export const projectList = (): ProjectMeta[] => [...metas].sort((a, b) => b.openedAt.localeCompare(a.openedAt));
+export const currentProjectId = () => currentId;
+export const currentProjectMeta = () => metas.find((m) => m.id === currentId);
+export const lastOpenedProjectId = () => localStorage.getItem(LAST_PROJECT_KEY);
+
+const nowIso = () => new Date().toISOString();
+const newProjectId = () => `prj_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+function metaFor(id: string, name: string, json: string, p: Project, old?: ProjectMeta): ProjectMeta {
+  const t = nowIso();
+  return {
+    id,
+    name,
+    createdAt: old?.createdAt ?? t,
+    openedAt: old?.openedAt ?? t,
+    updatedAt: t,
+    bytes: json.length * 2,
+    docs: p.docs.length,
+    coderName: p.coderName,
+    imageIds: p.docs.flatMap((d) => (d.image ? [d.image.id] : [])),
+  };
+}
+
+const writeMetas = () => dbPut('project', META_KEY, metas);
 
 /**
- * Reads the saved project (call once, before the app is drawn). A project still in local storage
- * from older versions is moved to the database; it is removed there only once it is stored.
+ * Reads the list of projects (call once, before the app is drawn). The single project of older
+ * versions (in the database, or still in local storage) becomes the first project; the old copy
+ * is removed only once the new one is stored.
  */
-export async function loadSavedProject() {
-  let raw: string | undefined;
+export async function loadProjectList() {
   try {
-    raw = await dbGet<string>('project', PROJECT_DB_KEY);
+    metas = (await dbGet<ProjectMeta[]>('project', META_KEY)) ?? [];
   } catch (e) {
-    console.error('Could not read the saved project', e);
+    console.error('Could not read the list of projects', e);
+    metas = [];
   }
-  const legacy = raw ? null : localStorage.getItem(LEGACY_PROJECT_KEY);
-  if (legacy) raw = legacy;
-  if (!raw) return;
+  let legacy: string | null | undefined;
   try {
-    project = parseProject(JSON.parse(raw));
-  } catch (e) {
-    console.error('Could not load saved project', e);
-    return;
+    legacy = await dbGet<string>('project', LEGACY_DB_KEY);
+  } catch {
+    legacy = undefined;
   }
-  lastJson = JSON.stringify(project);
-  savedBytes = lastJson.length * 2;
-  if (legacy) {
-    try {
-      await dbPut('project', PROJECT_DB_KEY, lastJson);
-      localStorage.removeItem(LEGACY_PROJECT_KEY);
-    } catch (e) {
-      console.error('Could not move the project to the browser database', e);
-    }
+  const fromLocal = legacy ? null : localStorage.getItem(LEGACY_PROJECT_KEY);
+  legacy ||= fromLocal;
+  if (!legacy) return;
+  try {
+    const p = parseProject(JSON.parse(legacy));
+    const id = await storeNewProject(p, p.coderName ? `${p.coderName}’s project` : 'My project');
+    // The old view state belongs to this project now.
+    const oldUi = localStorage.getItem(UI_KEY);
+    if (oldUi) localStorage.setItem(projectUiKey(id), oldUi);
+    localStorage.setItem(LAST_PROJECT_KEY, id);
+    if (fromLocal) localStorage.removeItem(LEGACY_PROJECT_KEY);
+    else await dbDelete('project', LEGACY_DB_KEY);
+  } catch (e) {
+    console.error('Could not move the saved project', e);
   }
 }
 
+/** Stores a project as a new one in the list (not opened); returns its id. */
+export async function storeNewProject(p: Project, name: string): Promise<string> {
+  const id = newProjectId();
+  ensureGuids(p);
+  const json = JSON.stringify(p);
+  await dbPut('project', projectKey(id), json);
+  metas.push(metaFor(id, uniqueProjectName(name), json, p));
+  await writeMetas();
+  return id;
+}
+
+/** A name no other project has ("Study", "Study (2)", …). */
+export function uniqueProjectName(name: string, except?: string): string {
+  const base = name.trim() || 'Untitled project';
+  const taken = (n: string) => metas.some((m) => m.id !== except && m.name.toLowerCase() === n.toLowerCase());
+  if (!taken(base)) return base;
+  for (let i = 2; ; i++) if (!taken(`${base} (${i})`)) return `${base} (${i})`;
+}
+
+/** A stored project, read from the database (the open one as it is now). */
+export async function readStoredProject(id: string): Promise<Project | null> {
+  if (id === currentId) return JSON.parse(JSON.stringify(project)) as Project;
+  const raw = await dbGet<string>('project', projectKey(id));
+  return raw ? parseProject(JSON.parse(raw)) : null;
+}
+
+/** Opens a stored project: the current one is saved first; undo starts afresh. */
+export async function openProject(id: string, { readOnly: ro = false } = {}): Promise<boolean> {
+  await flushSave();
+  const raw = await dbGet<string>('project', projectKey(id));
+  if (!raw) return false;
+  project = parseProject(JSON.parse(raw));
+  currentId = id;
+  readOnly = ro;
+  lastJson = JSON.stringify(project);
+  savedBytes = lastJson.length * 2;
+  undoStack.length = 0;
+  redoStack.length = 0;
+  restores++;
+  applyProjectUi(id);
+  localStorage.setItem(LAST_PROJECT_KEY, id);
+  const meta = metas.find((m) => m.id === id);
+  if (meta) {
+    meta.openedAt = nowIso();
+    void writeMetas();
+  }
+  emit();
+  return true;
+}
+
+/** Runs `fn` with another project as the current one (synchronously, e.g. to export it). */
+export function withProject<T>(p: Project, fn: () => T): T {
+  const saved = project;
+  project = p;
+  try {
+    return fn();
+  } finally {
+    project = saved;
+  }
+}
+
+/** Leaves the open project (for the home screen); its changes are saved first. */
+export async function closeProject() {
+  await flushSave();
+  currentId = null;
+  readOnly = false;
+  project = emptyProject();
+  lastJson = JSON.stringify(project);
+  undoStack.length = 0;
+  redoStack.length = 0;
+  emit();
+}
+
+export async function renameProject(id: string, name: string) {
+  const meta = metas.find((m) => m.id === id);
+  if (!meta) return;
+  meta.name = uniqueProjectName(name, id);
+  await writeMetas();
+  emit();
+}
+
+/** A copy of a project (pictures are shared, not copied); returns the new id. */
+export async function duplicateProject(id: string): Promise<string | null> {
+  await flushSave();
+  const p = await readStoredProject(id);
+  const meta = metas.find((m) => m.id === id);
+  if (!p || !meta) return null;
+  const copy = await storeNewProject(p, `${meta.name} (copy)`);
+  const ui = localStorage.getItem(projectUiKey(id));
+  if (ui) localStorage.setItem(projectUiKey(copy), ui);
+  emit();
+  return copy;
+}
+
+/** Deletes a stored project for good (not the open one). */
+export async function deleteProject(id: string) {
+  if (id === currentId) return;
+  await dbDelete('project', projectKey(id));
+  localStorage.removeItem(projectUiKey(id));
+  metas = metas.filter((m) => m.id !== id);
+  await writeMetas();
+  emit();
+}
+
+/** The pictures any stored project uses. */
+export const usedImageIds = () => new Set(metas.flatMap((m) => m.imageIds));
+
+/**
+ * While the project is open in another tab: changes here are not kept (they would overwrite
+ * that tab's work). Set when the project is opened (see tabLock.ts).
+ */
+export let readOnly = false;
+let readOnlyHandler: (() => void) | null = null;
+/** Called when a change is refused because the project is read-only. */
+export function onReadOnlyChange(fn: () => void) {
+  readOnlyHandler = fn;
+}
+export function setReadOnly(on: boolean) {
+  readOnly = on;
+  emit();
+}
+
+// ---------- view state ----------
+
+/** View state that belongs to one project (ids of its documents, codes, columns …); the rest is the same for all. */
+const PROJECT_UI_KEYS = [
+  'selectedDocId',
+  'selectedFolderId',
+  'collapsed',
+  'hiddenColumns',
+  'columnOrder',
+  'columnWidths',
+  'collapsedCodes',
+  'codeDocScope',
+  'codeDocIds',
+  'codeTarget',
+  'consolidationId',
+  'backedUp',
+  'tableMinimized',
+  'tableWidths',
+  'tableHeights',
+  'tableWrap',
+] as const satisfies readonly (keyof UIState)[];
+
+let uiDefaults: UIState;
+
+/** Sets the open project's view state (its saved one, or the defaults). */
+function applyProjectUi(id: string) {
+  let saved: Partial<UIState> = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(projectUiKey(id)) ?? '{}');
+  } catch {
+    /* defaults */
+  }
+  const target = ui as unknown as Record<string, unknown>;
+  for (const key of PROJECT_UI_KEYS) target[key] = structuredClone(saved[key] ?? uiDefaults[key]);
+}
+
 function loadUI(): UIState {
-  const defaults: UIState = {
+  const defaults: UIState = (uiDefaults = {
     selectedDocId: null,
     selectedFolderId: null,
     collapsed: [],
@@ -82,7 +293,7 @@ function loadUI(): UIState {
     tableMerged: true,
     tableHeights: {},
     tableWrap: { cols: {}, cells: {} },
-  };
+  });
   try {
     const saved = JSON.parse(localStorage.getItem(UI_KEY) ?? '{}');
     // Older versions only stored hidden coders.
@@ -90,9 +301,11 @@ function loadUI(): UIState {
       saved.hiddenColumns = [...(saved.hiddenColumns ?? []), ...saved.hiddenExternal];
       delete saved.hiddenExternal;
     }
-    return { ...defaults, ...saved };
+    // Project view state is kept per project (applyProjectUi), so it starts from the defaults.
+    for (const key of PROJECT_UI_KEYS) delete saved[key];
+    return { ...structuredClone(defaults), ...saved };
   } catch {
-    return defaults;
+    return structuredClone(defaults);
   }
 }
 
@@ -132,6 +345,7 @@ function restore(json: string) {
 }
 
 export function undo(): boolean {
+  if (readOnly) return false;
   const prev = undoStack.pop();
   if (prev === undefined) return false;
   redoStack.push(lastJson);
@@ -140,6 +354,7 @@ export function undo(): boolean {
 }
 
 export function redo(): boolean {
+  if (readOnly) return false;
   const next = redoStack.pop();
   if (next === undefined) return false;
   undoStack.push(lastJson);
@@ -158,6 +373,7 @@ let quotaWarned = false;
 /** Writes are bundled: at most one at a time, and always of the latest project. */
 const SAVE_DELAY = 250;
 let pendingJson: string | null = null;
+let pendingId: string | null = null;
 let saveTimer = 0;
 let writing: Promise<void> | null = null;
 const savedListeners: (() => void)[] = [];
@@ -167,7 +383,9 @@ export function onSaved(fn: () => void) {
 }
 
 function saveProject(json: string) {
+  if (!currentId) return;
   pendingJson = json;
+  pendingId = currentId;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => void flushSave(), SAVE_DELAY) as unknown as number;
 }
@@ -177,18 +395,27 @@ export async function flushSave(): Promise<void> {
   clearTimeout(saveTimer);
   if (writing) await writing;
   const json = pendingJson;
-  if (json === null) return;
+  const id = pendingId;
+  if (json === null || !id) return;
   pendingJson = null;
-  writing = dbPut('project', PROJECT_DB_KEY, json)
-    .then(() => {
-      savedBytes = json.length * 2;
+  writing = dbPut('project', projectKey(id), json)
+    .then(async () => {
+      if (id === currentId) savedBytes = json.length * 2;
+      const i = metas.findIndex((m) => m.id === id);
+      if (i >= 0) {
+        metas[i] = metaFor(id, metas[i].name, json, JSON.parse(json) as Project, metas[i]);
+        await writeMetas();
+      }
       quotaWarned = false;
       savedListeners.forEach((fn) => fn());
     })
     .catch((e) => {
       console.error(e);
       // Try again with the next change.
-      pendingJson ??= json;
+      if (pendingJson === null) {
+        pendingJson = json;
+        pendingId = id;
+      }
       if (!quotaWarned) {
         quotaWarned = true;
         saveErrorHandler?.();
@@ -206,7 +433,14 @@ export const hasUnsavedChanges = () => pendingJson !== null || writing !== null;
 /** Persist the UI state without re-rendering (for settings only one view uses, which updates itself). */
 export function saveUI() {
   try {
-    localStorage.setItem(UI_KEY, JSON.stringify(ui));
+    const all = { ...ui } as Record<string, unknown>;
+    const mine: Record<string, unknown> = {};
+    for (const key of PROJECT_UI_KEYS) {
+      mine[key] = all[key];
+      delete all[key];
+    }
+    localStorage.setItem(UI_KEY, JSON.stringify(all));
+    if (currentId) localStorage.setItem(projectUiKey(currentId), JSON.stringify(mine));
   } catch {
     /* UI state is not important enough to warn about */
   }
@@ -217,6 +451,13 @@ export function commit() {
   // New codes and documents get their GUID here, once (they keep it from then on).
   ensureGuids(project);
   const json = JSON.stringify(project);
+  if (readOnly && json !== lastJson) {
+    // Open in another tab: the change is undone (see tabLock.ts).
+    project = JSON.parse(lastJson) as Project;
+    emit();
+    readOnlyHandler?.();
+    return;
+  }
   if (json !== lastJson) {
     undoStack.push(lastJson);
     if (undoStack.length > UNDO_LIMIT) undoStack.shift();

@@ -47,6 +47,8 @@ interface DialogButton<T> {
   label: string;
   value: T;
   kind?: 'primary' | 'danger';
+  /** Kept behind a “More” button at the left (for rarer, riskier choices). */
+  more?: boolean;
 }
 
 /**
@@ -54,7 +56,7 @@ interface DialogButton<T> {
  * kept) and buttons. Esc or clicking outside resolves with `cancel`. The button at `focus` has
  * the focus, so Enter chooses it.
  */
-function showDialog<T>(opts: { title: string; message: string; buttons: DialogButton<T>[]; cancel: T; focus: number }): Promise<T> {
+export function showDialog<T>(opts: { title: string; message: string; buttons: DialogButton<T>[]; cancel: T; focus: number }): Promise<T> {
   return new Promise((resolve) => {
     let result = opts.cancel;
     const dlg = h('dialog', { class: 'modal message-dialog' });
@@ -63,7 +65,7 @@ function showDialog<T>(opts: { title: string; message: string; buttons: DialogBu
         'button',
         {
           type: 'button',
-          class: 'btn' + (b.kind === 'primary' ? ' primary' : b.kind === 'danger' ? ' danger-solid' : ''),
+          class: b.more ? (b.kind === 'danger' ? 'danger-item' : '') : 'btn' + (b.kind === 'primary' ? ' primary' : b.kind === 'danger' ? ' danger-solid' : ''),
           onClick: () => {
             result = b.value;
             dlg.close();
@@ -78,7 +80,13 @@ function showDialog<T>(opts: { title: string; message: string; buttons: DialogBu
         { class: 'modal-inner' },
         h('div', { class: 'modal-head' }, h('strong', {}, opts.title)),
         h('div', { class: 'modal-body' }, h('p', { class: 'message-text' }, opts.message)),
-        h('div', { class: 'modal-foot' }, h('span', { class: 'grow' }), ...buttons),
+        h(
+          'div',
+          { class: 'modal-foot' },
+          h('span', { class: 'grow' }),
+          ...buttons.filter((_, i) => !opts.buttons[i].more),
+          ...moreMenu(buttons.filter((_, i) => opts.buttons[i].more)),
+        ),
       ),
     );
     dlg.addEventListener('click', (e) => {
@@ -93,6 +101,19 @@ function showDialog<T>(opts: { title: string; message: string; buttons: DialogBu
     dlg.showModal();
     buttons[opts.focus]?.focus();
   });
+}
+
+/** A “More ▾” dropdown under the main buttons, holding the dialog's rarer choices. */
+function moreMenu(more: HTMLElement[]): HTMLElement[] {
+  if (!more.length) return [];
+  const list = h('div', { class: 'menu-list', hidden: true }, ...more);
+  const toggle = h(
+    'button',
+    { type: 'button', class: 'btn ghost small', 'aria-haspopup': 'true', onClick: () => (list.hidden = !list.hidden) },
+    'More ',
+    h('i', { class: 'fa-solid fa-caret-down', 'aria-hidden': 'true' }),
+  );
+  return [h('div', { class: 'modal-more' }, h('div', { class: 'menu' }, toggle, list))];
 }
 
 /** A message the user has to acknowledge (e.g. why something could not be done). */

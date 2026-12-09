@@ -6,11 +6,10 @@
 
 // Global styles first, so the styles of the views (imported by their modules) come after them.
 import './view/global.css';
-import { commit, flushSave, loadSavedProject, onSaveError, project, subscribe } from './model/state';
+import { flushSave, loadProjectList, onReadOnlyChange, onSaveError, subscribe, usedImageIds } from './model/state';
 import { pruneImages } from './model/imageStore';
 import { initApp, renderApp } from './view/app';
-import { notify } from './view/feedback';
-import { openStartDialog } from './view/startDialog';
+import { notify, toast } from './view/feedback';
 
 onSaveError(() =>
   notify('Saving in the browser failed (its storage is probably full). Export your project now so you do not lose work.', 'Could not save'),
@@ -19,14 +18,15 @@ onSaveError(() =>
 document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && void flushSave());
 window.addEventListener('pagehide', () => void flushSave());
 
+onReadOnlyChange(() => toast('This project is open in another tab, so it is read-only here: the change was not kept.', 5000));
+
 async function start() {
-  await loadSavedProject();
+  await loadProjectList();
   initApp();
   subscribe(renderApp);
-  commit();
-  // Pictures no document uses any more (deleted last session, or of a replaced project).
-  void pruneImages(new Set(project.docs.flatMap((d) => (d.image ? [d.image.id] : []))));
-  // First use: ask for the coder's name, and whether to start a new project or open one.
-  if (!project.coderName) openStartDialog({ firstUse: true });
+  // No project is open yet: the home screen lists them (the last one opened is marked).
+  renderApp();
+  // Pictures no project uses any more (of deleted projects or documents).
+  void pruneImages(usedImageIds());
 }
 void start();

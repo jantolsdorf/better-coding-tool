@@ -11,15 +11,16 @@ import {
   buildCodebookJson,
   buildProjectZip,
   restoreZipImages,
+  exportedProjectName,
   isQdpxFile,
   readCodebookFile,
   readJson,
 } from '../model/formats/projectFile';
 import { buildQdpx } from '../model/formats/refi';
 import { buildQdc } from '../model/formats/refiCodebook';
-import { emptyProject, parseProject } from '../model/parse';
+import { parseProject } from '../model/parse';
 import { imageBytes } from '../model/imageStore';
-import { commitUI, project, projectFingerprint, replaceProject, ui } from '../model/state';
+import { commitUI, currentProjectMeta, project, projectFingerprint, ui } from '../model/state';
 import { memoColumns, tableColumns } from '../model/table';
 import type { Doc, Project } from '../model/types';
 import { now, safeFileName } from '../model/util';
@@ -30,7 +31,7 @@ import { askCoderImport } from '../view/importCodersDialog';
 import { ImportController } from './importController';
 import { ImportView, type QdpxPurpose } from '../view/importView';
 
-const today = () => {
+export const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
@@ -38,31 +39,36 @@ const today = () => {
 const importView = new ImportView();
 const importController = new ImportController(importView);
 
-const exportName = () => safeFileName(project.coderName || 'project');
+const exportName = () => safeFileName(currentProjectMeta()?.name || project.coderName || 'project');
 
 /** Thrown when the user cancels a question during import; not reported as an error. */
-class ImportCancelled extends Error {}
+export class ImportCancelled extends Error {}
 
-const importFailed = (file: File, e: unknown) => {
+export const importFailed = (file: File, e: unknown) => {
   if (!(e instanceof ImportCancelled)) notify(`Could not import “${file.name}”: ${(e as Error).message}`, 'Import failed');
 };
 
 /** Reads a project: an exported .zip (via its project.json), a plain .json, or a REFI-QDA .qdpx. */
 async function readProjectFile(file: File, purpose: QdpxPurpose = 'open'): Promise<Project> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  return (await readProjectBytes(new Uint8Array(await file.arrayBuffer()), file.name, purpose)).project;
+}
+
+/** Reads a project file's bytes, with the name it was exported under (else its file name). */
+export async function readProjectBytes(bytes: Uint8Array, fileName: string, purpose: QdpxPurpose = 'open'): Promise<{ project: Project; name: string }> {
+  const fallback = fileName.replace(/\.(zip|json|qdpx)$/i, '').replace(/^coding-/, '');
   if (isQdpxFile(bytes)) {
-    const p = await importController.importQdpx(bytes, file.name, purpose);
+    const p = await importController.importQdpx(bytes, fileName, purpose);
     if (!p) throw new ImportCancelled();
-    return p;
+    return { project: p, name: fallback };
   }
   const data = readJson(bytes);
   const p = parseProject(data);
   await restoreZipImages(p, bytes, data);
-  return p;
+  return { project: p, name: exportedProjectName(data) ?? fallback };
 }
 
 /** The stored bytes of the project's pictures, for exports. */
-const pictureBytes = () => imageBytes(project.docs.flatMap((d) => (d.image ? [d.image.id] : [])));
+export const pictureBytes = (p: Project = project) => imageBytes(p.docs.flatMap((d) => (d.image ? [d.image.id] : [])));
 
 // ---------- backups ----------
 
@@ -80,49 +86,9 @@ export function hasChangesNotDownloaded(): boolean {
 
 // ---------- projects ----------
 
-/**
- * Replaces the current project with an exported project or a REFI-QDA project. Asks before
- * replacing a non-empty project unless the caller already made that clear (`confirmReplace`).
- * Returns whether a project was opened.
- */
-export async function importProjectInteractive({ confirmReplace = true } = {}): Promise<boolean> {
-  const [file] = await pickFiles(PROJECT_FILE_TYPES, false);
-  if (!file) return false;
-  try {
-    const p = await readProjectFile(file);
-
-    if (confirmReplace && (project.docs.length || project.codes.length)) {
-      const answer = await importView.confirmReplace(file.name, project.docs.length, project.segments.length);
-      if (!answer) return false;
-      if (answer === 'export') await exportProject();
-    }
-
-    const me = project.coderName;
-    if (!p.coderName) p.coderName = me;
-    else if (me && p.coderName !== me) {
-      const coder = await importView.askContinuingCoder(me, p.coderName);
-      if (coder === undefined) return false;
-      p.coderName = coder;
-    }
-
-    replaceProject(p);
-    markBackedUp();
-    toast(`Loaded ${p.docs.length} document(s), ${p.codes.length} code(s), ${p.segments.length} segment(s).`);
-    return true;
-  } catch (e) {
-    importFailed(file, e);
-    return false;
-  }
-}
-
-/** Replaces the current project with an empty one (the start dialog explains what is replaced). */
-export function startNewProject() {
-  replaceProject(emptyProject(project.coderName));
-}
-
 /** Downloads the whole project as a zip (a complete copy that can be opened again). */
 export async function exportProject() {
-  downloadFile(`coding-${exportName()}-${today()}.zip`, buildProjectZip(await pictureBytes()), 'application/zip');
+  downloadFile(`coding-${exportName()}-${today()}.zip`, buildProjectZip(await pictureBytes(), currentProjectMeta()?.name), 'application/zip');
   markBackedUp();
 }
 

@@ -1,4 +1,4 @@
-/* The top bar: brand, the coder menu, the backup status (topbar.ts). */
+/* The top bar: projects › project menu, the coder menu, the backup status (topbar.ts). */
 
 .topbar {
   height: 48px;
@@ -10,9 +10,9 @@
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
-.brand {
-  font-weight: 700;
-  margin-right: 12px;
+.crumb-sep {
+  color: var(--muted);
+  margin: 0 -4px;
 }
 /* Who is coding: a menu to switch, add and rename coders. */
 .coder-btn {
@@ -98,4 +98,33 @@
 .backup-status.pending:hover {
   background: var(--hover);
   text-decoration: underline;
+}
+/* The open project's name, next to the app name. */
+.project-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.project-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.project-menu .menu-list,
+.export-menu {
+  min-width: 240px;
+  width: max-content;
+}
+.menu-list button .fa-fw {
+  margin-right: 6px;
+  color: var(--muted);
+}
+.menu-hint {
+  display: block;
+  margin-left: 26px;
 }

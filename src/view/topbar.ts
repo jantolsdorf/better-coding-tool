@@ -1,4 +1,4 @@
-// The top bar (coder name, undo/redo, view menu, import/export menus, theme) and the page-wide buttons,
+// The top bar (projects, project menu, coder name, undo/redo, view, compare and export menus, theme) and the page-wide buttons,
 // menus and keyboard shortcuts.
 
 import './topbar.css';
@@ -23,10 +23,9 @@ import {
   importCodebookCsvInteractive,
   importCodebookInteractive,
   importCoderInteractive,
-  importProjectInteractive,
 } from '../controller/transfer';
 import { removeCoderInteractive } from '../controller/comparison';
-import { canRedo, canUndo, onSaved, project, savedBytes, ui } from '../model/state';
+import { canRedo, canUndo, currentProjectId, currentProjectMeta, onSaved, project, readOnly, savedBytes, ui } from '../model/state';
 import type { UIState } from '../model/types';
 import { clearCodeSelection, copySelectedCodes, deleteSelectedCodes, renderDocScope, setCodebookFilter } from './codebookList';
 import { openChallengeReview } from './challengeReview';
@@ -36,18 +35,23 @@ import { openAiCodeDialog } from './aiCodeDialog';
 import { openCodeCreateDialog } from './codeCreateDialog';
 import { codebookTableHasFocus, onCodebookTableToggle, toggleCodebookTable } from './codebookTable';
 import { h } from './dom';
-import { openStartDialog } from './startDialog';
+import { duplicateProjectInteractive, goHome, renameProjectInteractive } from '../controller/projects';
 import { clearDocSelection, deleteSelectedItems, toggleDocSelectMode } from './tree';
 import { closeViewMenu, initViewMenu, viewMenu } from './viewMenu';
 import { byId, onEveryDocument } from './windows';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const onClick = (id: string, fn: () => void) => $(id).addEventListener('click', fn);
+const withOpenProject = (fn: (id: string) => unknown) => {
+  const id = currentProjectId();
+  if (id) void fn(id);
+};
 
 const THEME_LABELS: Record<UIState['theme'], string> = { auto: '◐ Auto', light: '☀ Light', dark: '☾ Dark' };
 
 let coderBtn: HTMLButtonElement;
 let coderList: HTMLElement;
+let projectName: HTMLElement;
 let saveStatus: HTMLElement;
 let backupStatus: HTMLButtonElement;
 let undoBtn: HTMLButtonElement;
@@ -63,6 +67,7 @@ let viewMenuSlot: HTMLElement;
 export function initTopbar() {
   coderBtn = $<HTMLButtonElement>('btn-coder');
   coderList = $('coder-list');
+  projectName = $('project-name');
   onSaved(showSaveStatus);
   saveStatus = $('save-status');
   backupStatus = $<HTMLButtonElement>('backup-status');
@@ -123,12 +128,8 @@ export function initTopbar() {
   onClick('btn-code-occurrence', () =>
     project.externalCodings.length ? openOccurrenceView() : toast('Add another coder first (Compare ▾ → Add a coder to compare).', 4500),
   );
-  onClick('btn-import-project', importProjectInteractive);
-  onClick('btn-import-qdpx', importProjectInteractive);
-  onClick('btn-import-codebook-top', importCodebookInteractive);
   onClick('btn-import-codebook', importCodebookInteractive);
   onClick('btn-import-codebook-csv', importCodebookCsvInteractive);
-  onClick('btn-import-codebook-csv-top', importCodebookCsvInteractive);
   onClick('btn-delete-codebook', deleteCodebookInteractive);
   onClick('btn-export-project', exportProject);
   onClick('btn-export-qdpx', exportQdpx);
@@ -138,8 +139,11 @@ export function initTopbar() {
   onClick('btn-export-codebook', () => exportCodebook('json'));
   onClick('btn-export-codebook-csv', () => exportCodebook('csv'));
   onClick('btn-export-codebook-qdc', () => exportCodebook('qdc'));
-  onClick('btn-import-codebook-qdc-top', importCodebookInteractive);
-  onClick('btn-new-project', () => openStartDialog({ firstUse: false }));
+  onClick('btn-new-project', goHome);
+  onClick('btn-close-project', goHome);
+  onClick('btn-rename-project', () => withOpenProject(renameProjectInteractive));
+  onClick('btn-copy-project', () => withOpenProject(duplicateProjectInteractive));
+  onClick('btn-download-project', exportProject);
 
   // Codebook filter, sort and display
   const codeSearch = $<HTMLInputElement>('code-search');
@@ -210,6 +214,10 @@ export function renderTopbar() {
   undoBtn.disabled = !canUndo();
   redoBtn.disabled = !canRedo();
   showSaveStatus();
+  // The open project's name (and whether it is read-only here, see tabLock.ts).
+  const name = currentProjectMeta()?.name ?? '';
+  document.title = name ? `${name} · Better Coding Tool` : 'Better Coding Tool';
+  projectName.replaceChildren(name, ...(readOnly ? [' ', h('span', { class: 'readonly-badge', title: 'This project is open in another tab of this browser; changes here are not kept.' }, 'Read-only')] : []));
   // Whether the latest changes are also in a downloaded copy; clicking downloads one.
   const pending = hasChangesNotDownloaded();
   backupStatus.hidden = !pending && !ui.backedUp;

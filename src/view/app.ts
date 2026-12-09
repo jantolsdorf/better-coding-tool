@@ -7,6 +7,7 @@ import { initSegmentList, renderSegmentList } from './segmentList';
 import { applyPanelSizes, initSplitters } from './splitters';
 import { initTopbar, renderTopbar } from './topbar';
 import { initTree, renderTree } from './tree';
+import { renderHome } from './home';
 import { initLeaveGuard } from './leaveGuard';
 import { ui } from '../model/state';
 import { popupBlocked } from './feedback';
@@ -74,6 +75,7 @@ function keepScroll(el: HTMLElement, fn: () => void) {
 }
 
 export function renderApp() {
+  renderHome();
   renderTopbar();
   applyPanelSizes(sidebar);
   applyMainLayout();

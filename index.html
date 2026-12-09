@@ -7,69 +7,62 @@
   </head>
   <body>
     <header class="topbar">
-      <div class="brand">Better Coding Tool</div>
+      <button id="btn-new-project" class="btn icon home-btn" title="All projects: open, create, import or download them" aria-label="All projects"><i class="fa-solid fa-house" aria-hidden="true"></i></button>
+      <span class="crumb-sep" aria-hidden="true">›</span>
+      <div class="menu project-menu">
+        <button class="btn menu-toggle project-btn" aria-haspopup="true" title="This project: rename, copy, download or close it"><span id="project-name" class="project-name"></span> <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
+        <div class="menu-list left" hidden>
+          <button id="btn-rename-project"><i class="fa-solid fa-pen fa-fw" aria-hidden="true"></i> Rename…</button>
+          <button id="btn-copy-project" title="A copy of this project in the project list; this one stays open"><i class="fa-regular fa-copy fa-fw" aria-hidden="true"></i> Make a copy</button>
+          <button id="btn-download-project" title="The whole project as a zip: to keep as a backup or move to another computer"><i class="fa-solid fa-download fa-fw" aria-hidden="true"></i> Download project (.zip)</button>
+          <div class="menu-sep"></div>
+          <button id="btn-close-project" title="Back to the list of projects (this one is saved)"><i class="fa-solid fa-xmark fa-fw" aria-hidden="true"></i> Close project</button>
+        </div>
+      </div>
+      <span id="save-status" class="muted small"></span>
+      <button id="backup-status" class="backup-status" hidden></button>
       <div class="menu coder-menu">
         <button id="btn-coder" class="btn menu-toggle coder-btn" aria-haspopup="true" title="Who is coding: switch, add or rename coders"></button>
         <div id="coder-list" class="menu-list left coder-list" hidden></div>
       </div>
-      <span id="save-status" class="muted small"></span>
-      <button id="backup-status" class="backup-status" hidden></button>
       <span class="grow"></span>
-      <button id="btn-undo" class="btn icon" title="Undo (⌘Z / Ctrl+Z)" disabled>↶ Undo</button>
-      <button id="btn-redo" class="btn icon" title="Redo (⇧⌘Z / Ctrl+Y)" disabled>↷ Redo</button>
+      <button id="btn-undo" class="btn icon" title="Undo (⌘Z / Ctrl+Z)" disabled><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Undo</button>
+      <button id="btn-redo" class="btn icon" title="Redo (⇧⌘Z / Ctrl+Y)" disabled><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Redo</button>
       <div id="view-menu-slot"></div>
       <div class="menu">
-        <button class="btn menu-toggle" aria-haspopup="true" title="Compare your coding with other coders">Compare ▾</button>
+        <button class="btn menu-toggle" aria-haspopup="true" title="Compare your coding with other coders"><i class="fa-solid fa-users" aria-hidden="true"></i> Compare <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
         <div class="menu-list" hidden>
-          <button id="btn-compare-coder" title="Import another person’s exported project and show their coding as a column next to yours">
-            <strong>＋ Add a coder to compare…</strong>
+          <button id="btn-compare-coder" title="Import another person’s exported project (.zip, .json or .qdpx) and show their coding as a column next to yours">
+            <i class="fa-solid fa-user-plus fa-fw" aria-hidden="true"></i> <strong>Add another coder’s export…</strong>
           </button>
           <button id="btn-review-challenge" title="Go through another coder’s codes, by code or by document, and challenge the ones you do not agree with">
-            ⚑ Review &amp; challenge codes…
+            <i class="fa-solid fa-flag fa-fw" aria-hidden="true"></i> Review &amp; challenge codes…
           </button>
           <button id="btn-code-occurrence" title="Which codes each coder used in a document at all, regardless of where">
-            Code occurrence across coders…
+            <i class="fa-solid fa-table-cells fa-fw" aria-hidden="true"></i> Code occurrence across coders…
           </button>
         </div>
       </div>
       <div class="menu">
-        <button class="btn menu-toggle" aria-haspopup="true">Import ▾</button>
-        <div class="menu-list" hidden>
-          <button id="btn-import-project" title="Replace the current project with an exported project file (.zip, .json or .qdpx)">
-            BCT Project (.zip or .json)
-          </button>
-          <button id="btn-import-codebook-top" title="Add codes from an exported codebook or project, without any documents or coding">
-            BCT Codebook (.zip)
-          </button>
-          <button id="btn-import-codebook-qdc-top" title="Add the codes of a REFI-QDA codebook (.qdc) exported from MAXQDA, NVivo, ATLAS.ti and others">
-            REFI-QDA codebook (.qdc)
-          </button>
-          <button id="btn-import-codebook-csv-top" title="Add codes from a spreadsheet: choose which columns hold the codes (parent › child › sub-child) and the description">
-            Codebook from CSV
-          </button>
-          <button id="btn-import-qdpx" title="Open a REFI-QDA project (.qdpx) exported from MAXQDA, NVivo, ATLAS.ti, QualCoder and others; replaces the current project">
-            REFI-QDA project (.qdpx) from, e.g., MAXQDA, NVivo, or ATLAS.ti
-          </button>
-        </div>
-      </div>
-      <button id="btn-export-project" class="btn primary" title="Download the whole project as a zip: all folders and text files, the codebook, and all coding">Export project</button>
-      <div class="menu">
-        <button class="btn menu-toggle" aria-haspopup="true">Save as ▾</button>
-        <div class="menu-list" hidden>
+        <button class="btn menu-toggle" aria-haspopup="true" title="Download the project or tables of its coding"><i class="fa-solid fa-file-export" aria-hidden="true"></i> Export <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
+        <div class="menu-list export-menu" hidden>
+          <div class="view-title">Share or back up</div>
+          <button id="btn-export-project" title="All folders, documents, pictures, the codebook and all coding; open it in this app on another computer, or give it to another coder"><i class="fa-solid fa-file-zipper fa-fw" aria-hidden="true"></i> Project for this app (.zip)</button>
           <button id="btn-export-qdpx" title="Documents, folders (as sets), codebook and the coding of all coders, in the open REFI-QDA exchange format">
-            REFI-QDA project (.qdpx) — compatible with, e.g., MAXQDA, NVivo, ATLAS.ti
+            <i class="fa-solid fa-right-left fa-fw" aria-hidden="true"></i> REFI-QDA project (.qdpx) <span class="menu-hint muted small">for MAXQDA, NVivo, ATLAS.ti and others</span>
           </button>
+          <div class="menu-sep"></div>
+          <div class="view-title">Tables for analysis</div>
+          <button id="btn-export-segments" title="One row per coded segment, for every coder"><i class="fa-solid fa-table-list fa-fw" aria-hidden="true"></i> Coded segments (CSV)</button>
           <button id="btn-export-table-current" title="One row per line of the open document; one column per coder shown in the table view">
-            CSV table — this document only
+            <i class="fa-solid fa-file-csv fa-fw" aria-hidden="true"></i> Lines of this document (CSV)
           </button>
           <button id="btn-export-table-all" title="One row per line of every document; one column per coder shown in the table view">
-            CSV table — all documents
+            <i class="fa-solid fa-file-csv fa-fw" aria-hidden="true"></i> Lines of all documents (CSV)
           </button>
-          <button id="btn-export-segments" title="One row per coded segment, for every coder">Segments to CSV</button>
         </div>
       </div>
       <button id="btn-theme" class="btn icon" title="Color theme"></button>
-      <button id="btn-new-project" class="btn ghost-danger" title="Start over with an empty project">New</button>
     </header>
 
     <main class="layout">

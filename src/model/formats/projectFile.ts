@@ -77,7 +77,7 @@ function pathSegment(name: string): string {
  * The whole project as a zip: project.json (everything, re-importable), every text file in its
  * folder structure under documents/, and the codebook as CSV.
  */
-export function buildProjectZip(images: Map<string, Uint8Array> = new Map()) {
+export function buildProjectZip(images: Map<string, Uint8Array> = new Map(), projectName?: string) {
   const files: Record<string, Uint8Array> = {
     'codebook.csv': strToU8(codebookCSV()),
     'README.txt': strToU8(
@@ -108,7 +108,7 @@ export function buildProjectZip(images: Map<string, Uint8Array> = new Map()) {
       }
     } else files[path] = strToU8(doc.content);
   }
-  files[PROJECT_JSON] = strToU8(JSON.stringify({ ...project, imageFiles }, null, 1));
+  files[PROJECT_JSON] = strToU8(JSON.stringify({ ...project, projectName, imageFiles }, null, 1));
   // Keep empty folders, too.
   for (const f of project.folders) {
     if (!project.docs.some((d) => d.folderId === f.id) && !project.folders.some((c) => c.parentId === f.id)) {
@@ -134,6 +134,46 @@ export async function restoreZipImages(p: Project, bytes: Uint8Array, data: unkn
     const key = path && Object.keys(entries).find((n) => n === path || n.endsWith(`/${path}`));
     if (d.image && key) await putImage(new Blob([entries[key] as BlobPart], { type: d.image.mime }), d.image.id);
   }
+}
+
+/** The project name an exported project.json records (see buildProjectZip), if any. */
+export const exportedProjectName = (data: unknown): string | undefined => {
+  const n = (data as { projectName?: unknown })?.projectName;
+  return typeof n === 'string' && n.trim() ? n.trim() : undefined;
+};
+
+const ALL_PROJECTS_MANIFEST = 'bct-projects.json';
+
+/** All projects in one zip: each project's own zip (as buildProjectZip makes it), and a list of them. */
+export function buildAllProjectsZip(projects: { name: string; zip: Uint8Array }[]): Uint8Array {
+  const files: Record<string, Uint8Array> = {};
+  const used = new Set<string>();
+  const list: { name: string; file: string }[] = [];
+  for (const p of projects) {
+    const base = pathSegment(p.name);
+    let file = `${base}.zip`;
+    for (let n = 2; used.has(file.toLowerCase()); n++) file = `${base} (${n}).zip`;
+    used.add(file.toLowerCase());
+    files[file] = p.zip;
+    list.push({ name: p.name, file });
+  }
+  files[ALL_PROJECTS_MANIFEST] = strToU8(JSON.stringify({ format: 'bct-projects', version: 1, projects: list }, null, 1));
+  files['README.txt'] = strToU8(
+    'All projects exported from Better Coding Tool on ' + new Date().toLocaleString() + '.\n\n' +
+      'Each .zip is one complete project. Import this file on the home screen ("Import projects") to add all of them,\n' +
+      'or import a single project zip.\n',
+  );
+  return zipSync(files, { level: 0 });
+}
+
+/** The projects in a zip made by buildAllProjectsZip, or null if it is not one. */
+export function readAllProjectsZip(bytes: Uint8Array): { name: string; zip: Uint8Array }[] | null {
+  if (!isZip(bytes) || !zipNames(bytes).some((n) => n.split('/').pop() === ALL_PROJECTS_MANIFEST)) return null;
+  const entries = unzipSync(bytes);
+  const key = Object.keys(entries).find((n) => n.split('/').pop() === ALL_PROJECTS_MANIFEST)!;
+  const dir = key.slice(0, key.length - ALL_PROJECTS_MANIFEST.length);
+  const manifest = JSON.parse(strFromU8(entries[key])) as { projects?: { name: string; file: string }[] };
+  return (manifest.projects ?? []).filter((p) => entries[dir + p.file]).map((p) => ({ name: p.name, zip: entries[dir + p.file] }));
 }
 
 /** Just the code system (names, colors, descriptions, hierarchy) as JSON. */
