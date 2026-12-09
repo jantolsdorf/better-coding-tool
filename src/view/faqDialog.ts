@@ -37,7 +37,7 @@ export function openFaqDialog() {
         h(
           'ol',
           {},
-          h('li', {}, 'Create a project on the home screen and add your transcripts as .txt files, or PNG/JPEG pictures (“+ Files”, or drop them on the document list). Folders help to organize them.'),
+          h('li', {}, 'Create a project on the home screen and add your transcripts as .txt files, or PNG/JPEG pictures (“Add” › “Add files”, or drop them on the document list). Folders help to organize them.'),
           h('li', {}, 'Open a document and highlight a passage. Type a code (existing codes are suggested) and press Enter. “Parent > Child” creates a subcode; “memo: …” adds a memo.'),
           h('li', {}, 'Refine the codebook: rename, describe, nest, merge and order codes; drag pins to adjust coded passages.'),
           h('li', {}, 'Export the project regularly (“Export project”) as a backup and to share it.'),

@@ -46,23 +46,47 @@ function freeCoderName(base: string): string {
   return name;
 }
 
+/** Where consolidated codes go: a new coder with this name, or an existing other coder (by id). */
+export type ConsolidationTarget = { kind: 'new'; name: string } | { kind: 'existing'; id: string };
+
+/** The default name of a new consolidation coder, e.g. “Consolidated Anna, Ben”. */
+export const defaultConsolidationName = (names: string[]) => freeCoderName(`Consolidated ${names.join(', ')}`);
+
+/** Whether a new coder may get this name (no coder has it yet). */
+export const coderNameFree = (name: string) => freeCoderName(name.trim()) === name.trim();
+
+/** The coders consolidated codes can go into: other coders and earlier consolidations (not you). */
+export const consolidationTargets = () => project.externalCodings;
+
 /**
- * Starts consolidating the codings of the coders with these column keys: creates the
- * consolidation coder (empty, with its own codebook) and makes it the active one.
+ * Starts consolidating the codings of the coders with these column keys into the target: a new
+ * coder (empty, with its own codebook), or an existing coder, whose codes and segments stay as the
+ * starting point (an earlier consolidation also keeps its decisions). Makes it the active one.
  */
-export function startConsolidation(coderKeys: string[]): ExternalCoding | undefined {
-  const coders = coderKeys.map(coderByKey).filter((c): c is CoderCoding => !!c);
+export function startConsolidation(coderKeys: string[], target: ConsolidationTarget = { kind: 'new', name: '' }): ExternalCoding | undefined {
+  const coders = coderKeys.map(coderByKey).filter((c): c is CoderCoding => !!c && !(target.kind === 'existing' && c.key === target.id));
   if (!coders.length) return undefined;
-  const x: ExternalCoding = {
-    id: uid('x'),
-    coderName: freeCoderName(`Consolidated ${coders.map((c) => c.name).join(', ')}`),
-    codes: [],
-    segments: [],
-    memos: [],
-    importedAt: now(),
-    consolidation: { coders: coders.map((c) => ({ key: c.key, name: c.name })), done: [], decisions: [], applied: [], createdAt: now() },
-  };
-  project.externalCodings.push(x);
+  const involved = coders.map((c) => ({ key: c.key, name: c.name }));
+  let x: ExternalCoding | undefined;
+  if (target.kind === 'existing') {
+    x = project.externalCodings.find((e) => e.id === target.id);
+    if (!x) return undefined;
+    if (x.consolidation) {
+      const known = new Set(x.consolidation.coders.map((c) => c.key));
+      x.consolidation.coders.push(...involved.filter((c) => !known.has(c.key)));
+    } else x.consolidation = { coders: involved, done: [], decisions: [], applied: [], createdAt: now() };
+  } else {
+    x = {
+      id: uid('x'),
+      coderName: freeCoderName(target.name.trim() || `Consolidated ${coders.map((c) => c.name).join(', ')}`),
+      codes: [],
+      segments: [],
+      memos: [],
+      importedAt: now(),
+      consolidation: { coders: involved, done: [], decisions: [], applied: [], createdAt: now() },
+    };
+    project.externalCodings.push(x);
+  }
   ui.consolidationId = x.id;
   ui.codeTarget = 'consolidated';
   commit();

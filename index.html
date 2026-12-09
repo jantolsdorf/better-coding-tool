@@ -70,54 +70,65 @@
         <section class="panel docs">
           <div class="panel-head">
             <span class="area-grip" draggable="true" title="Drag to move this area">⋮⋮</span>
-            <span class="grow">Documents</span>
-            <button id="btn-add-files" class="btn small" title="Add .txt files or PNG/JPEG pictures to the selected folder">+ Files</button>
-            <button id="btn-add-folder" class="btn small" title="Create a folder inside the selected folder">+ Folder</button>
-            <button id="btn-select-docs" class="btn small" title="Select several documents and folders to move or delete them (or Cmd/Ctrl-click, Shift-click)">Select</button>
-            <button id="btn-popout-docs" class="icon-btn popout-btn" title="Open in a separate window">⧉</button>
+            <span class="grow">Documents <span id="docs-count" class="panel-count"></span></span>
+            <div class="menu">
+              <button class="btn small menu-toggle" aria-haspopup="true" title="Add documents or a folder to the selected folder"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
+              <div class="menu-list left" hidden>
+                <button id="btn-add-files" title="Add .txt files or PNG/JPEG pictures to the selected folder (or drop them on the list)"><i class="fa-solid fa-file-arrow-up fa-fw" aria-hidden="true"></i> Add files (.txt, PNG, JPEG)…</button>
+                <button id="btn-add-folder" title="Create a folder inside the selected folder"><i class="fa-solid fa-folder-plus fa-fw" aria-hidden="true"></i> New folder</button>
+              </div>
+            </div>
+            <button id="btn-select-docs" class="btn small" title="Select several documents and folders to move or delete them (or Cmd/Ctrl-click, Shift-click)"></button>
+            <div class="menu">
+              <button class="btn small menu-toggle" aria-haspopup="true" title="More for the document list">More <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
+              <div class="menu-list left" hidden>
+                <button id="btn-docs-collapse"></button>
+                <button id="btn-popout-docs" class="popout-item"></button>
+              </div>
+            </div>
           </div>
           <div class="panel-tools">
-            <input id="doc-search" type="search" placeholder="Search text in all documents…" autocomplete="off" spellcheck="false" />
+            <input id="doc-search" type="search" placeholder="Search text in documents…" autocomplete="off" spellcheck="false" />
           </div>
           <div id="tree" class="panel-body"></div>
         </section>
         <div class="splitter" title="Drag to resize · double-click to reset"></div>
         <section class="panel codes">
           <div class="panel-head">
-            <span class="grow">Codebook</span>
-            <button id="btn-add-code" class="btn small" title="Add a code, or auto-code words and phrases">+ Code</button>
-            <button id="btn-auto-code" class="btn small" title="Code all occurrences of words or phrases (or their paragraphs) in chosen documents">Auto-code</button>
-            <button id="btn-codebook-table" class="btn small" title="Edit the codebook as a spreadsheet, in place of the text">Table</button>
-            <button id="btn-ai-code" class="btn small" title="Let an AI (an OpenAI-compatible API you set up) suggest codings, and decide which fit">AI-code</button>
+            <span class="grow">Codebook <span id="codes-count" class="panel-count"></span></span>
+            <button id="btn-add-code" class="btn small" title="Add a code"><i class="fa-solid fa-plus" aria-hidden="true"></i> Code</button>
             <div class="menu">
-              <button class="btn small menu-toggle" title="Export or import the codebook only" aria-haspopup="true">Export / Import</button>
+              <button class="btn small menu-toggle" aria-haspopup="true" title="Code many passages at once"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Auto-code <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
               <div class="menu-list left" hidden>
-                <button id="btn-export-codebook" title="Codes with colors, descriptions and hierarchy; can be imported into another project">
-                  Export codebook
-                </button>
-                <button id="btn-export-codebook-csv" title="For reading in a spreadsheet">Export codebook as CSV</button>
-                <button id="btn-export-codebook-qdc" title="The open REFI-QDA codebook format: import the code system into MAXQDA, NVivo, ATLAS.ti, QualCoder and others">
-                  Export codebook as REFI-QDA (.qdc)
-                </button>
-                <button id="btn-import-codebook" title="Add codes from an exported codebook or project, or a REFI-QDA codebook (.qdc) or project, without any documents or coding">
-                  Import codebook… (.json, .zip, .qdc, .qdpx)
-                </button>
-                <button id="btn-import-codebook-csv" title="Add codes from a spreadsheet: choose which columns hold the codes (parent › child › sub-child) and the description">
-                  Import codebook from CSV…
-                </button>
-                <button id="btn-delete-codebook" class="danger-item" title="Delete all codes, and with them your coded segments; documents and memos are kept">
-                  Delete codebook…
-                </button>
+                <button id="btn-auto-code" title="Code all occurrences of words or phrases (or their paragraphs) in chosen documents"><i class="fa-solid fa-magnifying-glass fa-fw" aria-hidden="true"></i> Code words &amp; phrases…</button>
+                <button id="btn-ai-code" title="Let an AI (an OpenAI-compatible API you set up) suggest codings, and decide which fit"><i class="fa-solid fa-robot fa-fw" aria-hidden="true"></i> Suggest codes with AI…</button>
               </div>
             </div>
-            <button id="btn-popout-codes" class="icon-btn popout-btn" title="Open in a separate window">⧉</button>
+            <button id="btn-codebook-table" class="btn small"></button>
+            <div class="menu">
+              <button class="btn small menu-toggle" aria-haspopup="true" title="Import, export or delete the codebook; open it in a separate window">More <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
+              <div class="menu-list left" hidden>
+                <div class="view-title">Import codes</div>
+                <button id="btn-import-codebook" title="Add codes from an exported codebook or project, or a REFI-QDA codebook (.qdc) or project, without any documents or coding"><i class="fa-solid fa-file-import fa-fw" aria-hidden="true"></i> Codebook (.json, .zip, .qdc, .qdpx)…</button>
+                <button id="btn-import-codebook-csv" title="Add codes from a spreadsheet: choose which columns hold the codes (parent › child › sub-child) and the description"><i class="fa-solid fa-file-csv fa-fw" aria-hidden="true"></i> From a spreadsheet (CSV)…</button>
+                <div class="menu-sep"></div>
+                <div class="view-title">Export codebook</div>
+                <button id="btn-export-codebook" title="Codes with colors, descriptions and hierarchy; can be imported into another project"><i class="fa-solid fa-file-export fa-fw" aria-hidden="true"></i> For this app (.json)</button>
+                <button id="btn-export-codebook-csv" title="For reading in a spreadsheet"><i class="fa-solid fa-file-csv fa-fw" aria-hidden="true"></i> As a spreadsheet (CSV)</button>
+                <button id="btn-export-codebook-qdc" title="The open REFI-QDA codebook format: import the code system into MAXQDA, NVivo, ATLAS.ti, QualCoder and others"><i class="fa-solid fa-right-left fa-fw" aria-hidden="true"></i> REFI-QDA (.qdc) <span class="menu-hint muted small">for MAXQDA, NVivo, ATLAS.ti and others</span></button>
+                <div class="menu-sep"></div>
+                <button id="btn-popout-codes" class="popout-item"></button>
+                <div class="menu-sep"></div>
+                <button id="btn-delete-codebook" class="danger-item" title="Delete all codes, and with them your coded segments; documents and memos are kept"><i class="fa-solid fa-trash fa-fw" aria-hidden="true"></i> Delete codebook…</button>
+              </div>
+            </div>
           </div>
           <div class="panel-tools">
             <div class="filter-row">
               <input id="code-search" type="search" placeholder="Filter codes…" autocomplete="off" spellcheck="false" />
               <div class="menu">
-                <button id="btn-filter-options" class="icon-btn menu-toggle" title="Filter options" aria-haspopup="true">⋯</button>
-                <div class="menu-list filter-menu" hidden>
+                <button id="btn-filter-options" class="btn small menu-toggle" title="Filter options" aria-haspopup="true"><i class="fa-solid fa-filter" aria-hidden="true"></i> Filter <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
+                <div class="menu-list filter-menu keep-open" hidden>
                   <label class="view-item" title="Also show all subcodes of the codes that match the filter">
                     <input id="filter-subcodes" type="checkbox" />
                     <span class="grow">Include subcodes of matches</span>
@@ -129,17 +140,21 @@
                   <div id="filter-doc-scope"></div>
                 </div>
               </div>
+              <div class="menu">
+                <button id="btn-code-sort" class="btn small menu-toggle" title="How codes are shown and sorted" aria-haspopup="true"><i class="fa-solid fa-arrow-down-wide-short" aria-hidden="true"></i> Sort <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
+                <div class="menu-list filter-menu keep-open" hidden>
+                  <div class="view-title">Show subcodes</div>
+                  <label class="view-item"><input type="radio" name="code-view" value="tree" /><span class="grow">Indented under their parent</span></label>
+                  <label class="view-item"><input type="radio" name="code-view" value="path" /><span class="grow">As paths (Parent › Child)</span></label>
+                  <div class="menu-sep"></div>
+                  <div class="view-title">Sort</div>
+                  <label class="view-item"><input type="radio" name="code-sort" value="name" /><span class="grow">A–Z</span></label>
+                  <label class="view-item"><input type="radio" name="code-sort" value="recent" /><span class="grow">Last edited first</span></label>
+                  <label class="view-item" title="Drag codes above or below each other to set the order"><input type="radio" name="code-sort" value="custom" /><span class="grow">Custom (drag codes)</span></label>
+                </div>
+              </div>
+              <button id="btn-toggle-codes" class="btn small"></button>
             </div>
-            <select id="code-view" title="Show subcodes indented, or as “Parent > Child” paths">
-              <option value="tree">View: Indented</option>
-              <option value="path">View: A &gt; B</option>
-            </select>
-            <select id="code-sort" title="Sort codes">
-              <option value="name">Sort: A–Z</option>
-              <option value="recent">Sort: Last edited</option>
-              <option value="custom" title="Drag codes above or below each other to set the order">Sort: Custom (drag)</option>
-            </select>
-            <button id="btn-toggle-codes" class="icon-btn expand-all" title="Close all subcodes">⊟</button>
           </div>
           <div id="codebook" class="panel-body"></div>
         </section>

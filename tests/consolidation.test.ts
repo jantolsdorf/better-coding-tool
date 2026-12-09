@@ -68,6 +68,22 @@ describe('consolidation as a coder', () => {
     expect(activeLayer()).toBe('mine');
   });
 
+  it('stores into a new coder with the chosen name, or into an existing coder', () => {
+    const named = startConsolidation([MINE_KEY, anna.id], { kind: 'new', name: 'Final coding' })!;
+    expect(named.coderName).toBe('Final coding');
+    setActiveConsolidation(null);
+    const ben: ExternalCoding = { id: 'x-ben', coderName: 'Ben', codes: [], segments: [], memos: [], importedAt: '' };
+    project.externalCodings.push(ben);
+    // The target is never one of the consolidated coders.
+    const x = startConsolidation([MINE_KEY, ben.id], { kind: 'existing', id: ben.id })!;
+    expect(x).toBe(ben);
+    expect(ben.consolidation?.coders.map((c) => c.key)).toEqual([MINE_KEY]);
+    expect(activeConsolidation()).toBe(ben);
+    // Continuing an earlier consolidation adds the new coders to it.
+    startConsolidation([anna.id], { kind: 'existing', id: named.id });
+    expect(named.consolidation?.coders.map((c) => c.key)).toEqual([MINE_KEY, anna.id]);
+  });
+
   it('codes new passages into the consolidation’s own codebook, not yours', () => {
     codeForPath('Trust');
     commit();

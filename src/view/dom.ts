@@ -35,3 +35,11 @@ export function hexToRgba(hex: string, alpha: number): string {
   const n = parseInt(m, 16);
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
 }
+
+/** A Font Awesome icon followed by its label (buttons always show both). */
+export function iconLabel(icon: string, label: string): (Node | string)[] {
+  const i = document.createElement('i');
+  i.className = icon;
+  i.setAttribute('aria-hidden', 'true');
+  return [i, ` ${label}`];
+}

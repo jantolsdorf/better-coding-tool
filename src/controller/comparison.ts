@@ -71,13 +71,14 @@ export function setMemosShown(shown: boolean) {
 // ---------- consolidation ----------
 
 /**
- * Starts consolidation mode: asks whose codings to consolidate, creates the consolidation coder
- * ("Consolidated Anna, Ben") and shows it next to the text with the involved coders' columns.
+ * Starts consolidation mode: asks whose codings to consolidate and into which coder (a new one,
+ * named by the user, or an existing one) and shows it next to the text with the involved coders' columns.
  */
 export async function startConsolidationInteractive() {
-  const keys = await askConsolidationCoders();
-  if (!keys) return;
-  const x = startConsolidation(keys);
+  const choice = await askConsolidationCoders();
+  if (!choice) return;
+  const { keys, target } = choice;
+  const x = startConsolidation(keys, target);
   if (!x) return;
   ui.hiddenColumns = ui.hiddenColumns.filter((k) => !keys.includes(k) && k !== x.id);
   commitUI();

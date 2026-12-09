@@ -980,3 +980,39 @@ dialog.modal.message-dialog {
   font-size: 0.85em;
   white-space: pre-wrap;
 }
+/* The number of documents or codes next to a panel title. */
+.panel-count {
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.panel-head .btn,
+.panel-tools .btn {
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.panel-head .menu-list {
+  width: max-content;
+  max-width: min(420px, 90vw);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+  color: var(--text);
+}
+/* In a narrow sidebar the panel title gets its own line and the buttons share the line below. */
+.sidebar {
+  container-type: inline-size;
+}
+@container (max-width: 420px) {
+  .panel-head > .grow {
+    flex-basis: calc(100% - 24px);
+  }
+}
+.panel-head .btn.small,
+.panel-tools .btn.small {
+  padding: 2px 5px;
+}
+/* A small ▾ after a menu button's label. */
+.btn .fa-caret-down {
+  font-size: 0.75em;
+}

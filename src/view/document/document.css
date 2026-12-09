@@ -435,6 +435,7 @@ body.resizing .col-resizer:hover {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: normal;
 }
 
 .code-label.hot {

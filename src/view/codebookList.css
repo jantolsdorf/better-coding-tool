@@ -428,3 +428,25 @@
 #filter-doc-scope .doc-checklist {
   margin: 0 0 4px 22px;
 }
+/* Filter, Sort and Collapse share the row with the filter field. */
+.filter-row {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.filter-row input {
+  flex: 1 1 120px;
+}
+/* A dot on Filter while the codes are filtered differently from the default. */
+#btn-filter-options.on {
+  position: relative;
+}
+#btn-filter-options.on::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}

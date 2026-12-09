@@ -11,6 +11,7 @@ import { renderHome } from './home';
 import { initLeaveGuard } from './leaveGuard';
 import { ui } from '../model/state';
 import { popupBlocked } from './feedback';
+import { iconLabel } from './dom';
 import { bringBack, byId, initWindows, isPoppedOut, onWindowsChange, popOut } from './windows';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -88,7 +89,11 @@ export function renderApp() {
   for (const part of PARTS) {
     const btn = byId(part.button);
     if (!btn) continue;
-    btn.textContent = isPoppedOut(part.key) ? '↩' : '⧉';
-    btn.title = isPoppedOut(part.key) ? 'Back into the main window' : 'Open in a separate window';
+    const out = isPoppedOut(part.key);
+    btn.title = out ? 'Back into the main window' : 'Open in a separate window';
+    // In a menu (documents, codebook) with a label; elsewhere still the small ⧉ button.
+    if (btn.classList.contains('popout-item'))
+      btn.replaceChildren(...iconLabel(out ? 'fa-solid fa-arrow-right-to-bracket fa-fw' : 'fa-solid fa-up-right-from-square fa-fw', out ? 'Back into the main window' : 'Open in a separate window'));
+    else btn.textContent = out ? '↩' : '⧉';
   }
 }

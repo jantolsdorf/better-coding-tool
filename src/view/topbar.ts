@@ -9,7 +9,7 @@ import {
   setCodeView,
   toggleAllCodesCollapsed,
 } from '../controller/codes';
-import { addFilesFromPicker, addSampleDocument, createFolder } from '../controller/documents';
+import { addFilesFromPicker, addSampleDocument, createFolder, toggleAllFoldersCollapsed } from '../controller/documents';
 import { redoChange, undoChange } from '../controller/history';
 import { addCoderInteractive, cycleTheme, forgetCoderNow, renameCoderInteractive, switchCoderTo } from '../controller/preferences';
 import { projectCoders } from '../model/projectCoders';
@@ -34,7 +34,7 @@ import { openOccurrenceView } from './occurrenceView';
 import { openAiCodeDialog } from './aiCodeDialog';
 import { openCodeCreateDialog } from './codeCreateDialog';
 import { codebookTableHasFocus, onCodebookTableToggle, toggleCodebookTable } from './codebookTable';
-import { h } from './dom';
+import { h, iconLabel } from './dom';
 import { duplicateProjectInteractive, goHome, renameProjectInteractive } from '../controller/projects';
 import { clearDocSelection, deleteSelectedItems, toggleDocSelectMode } from './tree';
 import { closeViewMenu, initViewMenu, viewMenu } from './viewMenu';
@@ -42,6 +42,7 @@ import { byId, onEveryDocument } from './windows';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const onClick = (id: string, fn: () => void) => $(id).addEventListener('click', fn);
+const radios = (name: string) => document.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`);
 const withOpenProject = (fn: (id: string) => unknown) => {
   const id = currentProjectId();
   if (id) void fn(id);
@@ -57,8 +58,6 @@ let backupStatus: HTMLButtonElement;
 let undoBtn: HTMLButtonElement;
 let redoBtn: HTMLButtonElement;
 let themeBtn: HTMLButtonElement;
-let codeSort: HTMLSelectElement;
-let codeView: HTMLSelectElement;
 let filterSubcodes: HTMLInputElement;
 let filterDescriptions: HTMLInputElement;
 let filterOptions: HTMLElement;
@@ -75,8 +74,6 @@ export function initTopbar() {
   undoBtn = $<HTMLButtonElement>('btn-undo');
   redoBtn = $<HTMLButtonElement>('btn-redo');
   themeBtn = $<HTMLButtonElement>('btn-theme');
-  codeSort = $<HTMLSelectElement>('code-sort');
-  codeView = $<HTMLSelectElement>('code-view');
   viewMenuSlot = $('view-menu-slot');
   initViewMenu();
 
@@ -92,10 +89,14 @@ export function initTopbar() {
   onCodebookTableToggle((open) => {
     const btn = byId('btn-codebook-table');
     btn?.classList.toggle('on', open);
-    if (btn) btn.textContent = open ? 'Close table' : 'Table';
+    btn?.replaceChildren(...iconLabel(open ? 'fa-solid fa-xmark' : 'fa-solid fa-table', open ? 'Close table' : 'Table'));
+    if (btn) btn.title = open ? 'Back to the document text' : 'Edit the codebook as a spreadsheet, in place of the text';
   });
+  byId('btn-codebook-table')?.replaceChildren(...iconLabel('fa-solid fa-table', 'Table'));
+  byId('btn-codebook-table')!.title = 'Edit the codebook as a spreadsheet, in place of the text';
   onClick('btn-select-docs', toggleDocSelectMode);
   onClick('btn-toggle-codes', toggleAllCodesCollapsed);
+  onClick('btn-docs-collapse', toggleAllFoldersCollapsed);
 
   // Esc ends selecting; Delete/Backspace deletes the selection of the panel used last; ⌘C / Ctrl+C
   // copies the selected codes' names (unless text is selected).
@@ -153,15 +154,15 @@ export function initTopbar() {
     codeSearch.value = '';
     setCodebookFilter('');
   });
-  codeSort.addEventListener('change', () => setCodeSort(codeSort.value as UIState['codeSort']));
-  codeView.addEventListener('change', () => setCodeView(codeView.value as UIState['codeView']));
+  for (const r of radios('code-sort')) r.addEventListener('change', () => setCodeSort(r.value as UIState['codeSort']));
+  for (const r of radios('code-view')) r.addEventListener('change', () => setCodeView(r.value as UIState['codeView']));
   filterSubcodes = $<HTMLInputElement>('filter-subcodes');
   filterDescriptions = $<HTMLInputElement>('filter-descriptions');
   filterOptions = $('btn-filter-options');
   filterSubcodes.addEventListener('change', () => setCodeFilterOption('codeFilterSubcodes', filterSubcodes.checked));
   filterDescriptions.addEventListener('change', () => setCodeFilterOption('codeFilterDescriptions', filterDescriptions.checked));
-  // Ticking options keeps the menu open.
-  document.querySelector('.filter-menu')?.addEventListener('click', (e) => e.stopPropagation());
+  // Ticking options keeps these menus open.
+  for (const m of document.querySelectorAll('.keep-open')) m.addEventListener('click', (e) => e.stopPropagation());
 
   themeBtn.addEventListener('click', cycleTheme);
   undoBtn.addEventListener('click', undoChange);
@@ -201,12 +202,12 @@ export function renderTopbar() {
   else document.documentElement.dataset.theme = ui.theme;
   themeBtn.textContent = THEME_LABELS[ui.theme] ?? THEME_LABELS.auto;
   themeBtn.title = 'Color theme (click to switch between automatic, light and dark)';
-  codeSort.value = ui.codeSort;
-  codeView.value = ui.codeView;
+  for (const r of radios('code-sort')) r.checked = r.value === ui.codeSort;
+  for (const r of radios('code-view')) r.checked = r.value === ui.codeView;
   filterSubcodes.checked = ui.codeFilterSubcodes;
   filterDescriptions.checked = ui.codeFilterDescriptions;
   // Highlighted while the filter works differently from the default.
-  filterOptions.classList.toggle('on', ui.codeFilterSubcodes || !ui.codeFilterDescriptions || ui.codeDocScope !== 'all' || ui.codeOnlyCoded);
+  filterOptions.classList.toggle('on', !ui.codeFilterSubcodes || !ui.codeFilterDescriptions || ui.codeDocScope !== 'all' || ui.codeOnlyCoded);
   const docScope = document.getElementById('filter-doc-scope');
   if (docScope) renderDocScope(docScope);
   viewMenuSlot.replaceChildren(viewMenu());

@@ -2,7 +2,7 @@
 // history of decisions (consolidation.ts).
 
 import './consolidationDialogs.css';
-import { consolidatableCoders, decisionRows, involvedName, outcomeOf, progress, setDecisionNote, applyTargets } from '../model/consolidation';
+import { coderNameFree, consolidatableCoders, consolidationTargets, defaultConsolidationName, decisionRows, type ConsolidationTarget, involvedName, outcomeOf, progress, setDecisionNote, applyTargets } from '../model/consolidation';
 import { getDoc } from '../model/documents';
 import { toCSV } from '../model/formats/csv';
 import { lineLabel } from '../model/lines';
@@ -54,19 +54,54 @@ function modal<T>(
   });
 }
 
-/** Asks whose codings to consolidate (column keys); the coders shown next to the text are ticked. */
-export function askConsolidationCoders(): Promise<string[] | undefined> {
+/**
+ * Asks whose codings to consolidate (column keys; the coders shown next to the text are ticked) and
+ * where the consolidated codes go: a new coder (named here) or an existing other coder.
+ */
+export function askConsolidationCoders(): Promise<{ keys: string[]; target: ConsolidationTarget } | undefined> {
   const shown = new Set(comparedColumns().map((c) => c.key));
   const coders = consolidatableCoders();
+  const targets = consolidationTargets();
   const boxes = coders.map((c) => h('input', { type: 'checkbox', checked: shown.has(c.key) }));
   const start = h('button', { class: 'btn primary' }, 'Start consolidation');
-  const name = h('p', { class: 'muted cons-name' });
+  const hint = h('p', { class: 'muted cons-name' });
+
+  const asNew = h('input', { type: 'radio', name: 'cons-target', checked: true });
+  const asExisting = h('input', { type: 'radio', name: 'cons-target', disabled: !targets.length });
+  const nameInput = h('input', { type: 'text', class: 'field', placeholder: 'Name of the new coder', spellcheck: 'false' });
+  let nameEdited = false;
+  const pick = h(
+    'select',
+    { class: 'field', disabled: !targets.length },
+    ...targets.map((x) => h('option', { value: x.id }, x.consolidation ? `${x.coderName} (consolidation)` : x.coderName)),
+  );
+  const chosen = () => coders.filter((c, i) => boxes[i].checked && !(asExisting.checked && c.key === pick.value));
   const update = () => {
-    const chosen = coders.filter((_, i) => boxes[i].checked);
-    start.disabled = !chosen.length;
-    name.textContent = chosen.length ? `Creates the coder “Consolidated ${chosen.map((c) => c.name).join(', ')}”.` : 'Choose at least one coder.';
+    // The target coder cannot also be one of the coders being consolidated.
+    coders.forEach((c, i) => (boxes[i].disabled = asExisting.checked && c.key === pick.value));
+    if (!nameEdited) nameInput.value = defaultConsolidationName(chosen().map((c) => c.name));
+    nameInput.disabled = !asNew.checked;
+    pick.disabled = !asExisting.checked;
+    const name = nameInput.value.trim();
+    const target = targets.find((x) => x.id === pick.value);
+    let problem = '';
+    if (!chosen().length) problem = 'Choose at least one coder to consolidate.';
+    else if (asNew.checked && !name) problem = 'Give the new coder a name.';
+    else if (asNew.checked && !coderNameFree(name)) problem = `There is already a coder “${name}”: choose another name, or pick that coder as existing coder.`;
+    start.disabled = !!problem;
+    hint.textContent =
+      problem ||
+      (asNew.checked
+        ? `Creates the coder “${name}” with its own codebook.`
+        : target?.consolidation
+          ? `Continues “${target.coderName}”: its codes and earlier decisions are kept.`
+          : `Consolidated codes go into “${target?.coderName}”; their current codes and segments stay as the starting point.`);
   };
-  boxes.forEach((b) => b.addEventListener('change', update));
+  nameInput.addEventListener('input', () => {
+    nameEdited = true;
+    update();
+  });
+  for (const el of [...boxes, asNew, asExisting, pick]) el.addEventListener('change', update);
   update();
   return modal(
     'cons-dialog',
@@ -75,17 +110,29 @@ export function askConsolidationCoders(): Promise<string[] | undefined> {
       h(
         'p',
         { class: 'muted' },
-        'The consolidated coding is a new coder with its own codebook. Accept or reject each segment of the chosen coders; every decision is recorded. The coders’ own codings are not changed until you apply the result to them.',
+        'Accept or reject each segment of the chosen coders; every decision is recorded. The coders’ own codings are not changed until you apply the result to them.',
       ),
+      h('div', { class: 'label' }, h('strong', {}, '1. Whose coding to consolidate')),
       ...coders.map((c, i) =>
         h('label', { class: 'check-row' }, boxes[i], h('span', { class: 'grow' }, c.name, c.key === 'me' ? h('span', { class: 'muted' }, ' (you)') : null), h('span', { class: 'muted' }, plural(c.segments.length, 'segment'))),
       ),
-      name,
+      h('div', { class: 'label' }, h('strong', {}, '2. Store the consolidated codes in')),
+      h('label', { class: 'check-row' }, asNew, h('span', {}, 'A new coder'), nameInput),
+      h(
+        'label',
+        { class: 'check-row', title: targets.length ? '' : 'There are no other coders in this project yet' },
+        asExisting,
+        h('span', {}, 'An existing coder'),
+        pick,
+      ),
+      hint,
     ],
     'Start consolidation',
     () => {
-      const keys = coders.filter((_, i) => boxes[i].checked).map((c) => c.key);
-      return keys.length ? keys : undefined;
+      const keys = chosen().map((c) => c.key);
+      if (!keys.length || start.disabled) return undefined;
+      const target: ConsolidationTarget = asNew.checked ? { kind: 'new', name: nameInput.value.trim() } : { kind: 'existing', id: pick.value };
+      return { keys, target };
     },
     start,
   );

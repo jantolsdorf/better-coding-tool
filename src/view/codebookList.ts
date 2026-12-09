@@ -39,7 +39,7 @@ import { commitUI, project, ui } from '../model/state';
 import type { Code } from '../model/types';
 import { byName } from '../model/util';
 import { openCodeDialog } from './codeDialog';
-import { h } from './dom';
+import { h, iconLabel } from './dom';
 import { askText, toast } from './feedback';
 import { copyTable, copyText } from './files';
 import { byId } from './windows';
@@ -162,9 +162,10 @@ export function renderCodebook(container: HTMLElement) {
   if (toggleBtn) {
     const close = anyCodeExpanded();
     toggleBtn.hidden = ui.codeView === 'path' || !project.codes.some((c) => c.parentId);
-    toggleBtn.textContent = close ? '⊟' : '⊞';
+    toggleBtn.replaceChildren(...iconLabel(close ? 'fa-solid fa-compress' : 'fa-solid fa-expand', close ? 'Collapse' : 'Expand'));
     toggleBtn.title = close ? 'Close all subcodes' : 'Open all subcodes';
   }
+  byId('codes-count')?.replaceChildren(project.codes.length ? `(${project.codes.length})` : '');
   if (!project.codes.length) {
     container.replaceChildren(h('p', { class: 'muted pad' }, 'No codes yet. Highlight text in a document to create one.'));
     return;

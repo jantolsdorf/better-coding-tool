@@ -18,7 +18,6 @@ import {
   renameFolderInteractive,
   selectFolder,
   setFolderCollapsed,
-  toggleAllFoldersCollapsed,
   type TreeItem,
 } from '../controller/documents';
 import { isDocDone } from '../model/consolidation';
@@ -27,7 +26,7 @@ import { activeConsolidation } from '../model/layers';
 import { project, ui } from '../model/state';
 import type { Doc, Folder } from '../model/types';
 import { byName } from '../model/util';
-import { h } from './dom';
+import { h, iconLabel } from './dom';
 import { byId } from './windows';
 import { actionSelect, Selection, TOP_LEVEL } from './multiSelect';
 
@@ -67,7 +66,14 @@ export function renderTree(container: HTMLElement) {
   selection.prune(new Set([...project.docs.map((d) => `doc:${d.id}`), ...project.folders.map((f) => `folder:${f.id}`)]));
   const selectBtn = byId('btn-select-docs');
   selectBtn?.classList.toggle('on', selection.active);
-  if (selectBtn) selectBtn.textContent = selection.active ? 'Done' : 'Select';
+  selectBtn?.replaceChildren(...iconLabel(selection.active ? 'fa-solid fa-check' : 'fa-regular fa-square-check', selection.active ? 'Done' : 'Select'));
+  byId('docs-count')?.replaceChildren(project.docs.length ? `(${project.docs.length})` : '');
+  const collapseBtn = byId<HTMLButtonElement>('btn-docs-collapse');
+  if (collapseBtn) {
+    const close = anyFolderExpanded();
+    collapseBtn.replaceChildren(...iconLabel(close ? 'fa-solid fa-compress fa-fw' : 'fa-solid fa-expand fa-fw', close ? 'Collapse all folders' : 'Expand all folders'));
+    collapseBtn.disabled = !project.folders.length;
+  }
   const rootRow = h(
     'div',
     {
@@ -77,33 +83,15 @@ export function renderTree(container: HTMLElement) {
     },
     h('span', { class: 'tree-icon' }, '🗂️'),
     h('span', { class: 'tree-name' }, 'All documents'),
-    project.folders.length ? expandAllButton() : null,
     h('span', { class: 'badge' }, String(project.docs.length)),
   );
   makeDropTarget(rootRow, null);
   const rows = [rootRow, ...renderChildren(null, 0)];
   selection.order = rows.flatMap((r) => (r.dataset.key ? [r.dataset.key] : []));
   if (!project.docs.length && !project.folders.length) {
-    rows.push(h('p', { class: 'muted pad' }, 'Add .txt files or PNG/JPEG pictures with “+ Files” or drop them here.'));
+    rows.push(h('p', { class: 'muted pad' }, 'Add .txt files or PNG/JPEG pictures with “+ Add” or drop them here.'));
   }
   container.replaceChildren(...(selection.active ? [selectionBar()] : []), ...rows);
-}
-
-/** Opens or closes all folders at once. */
-function expandAllButton(): HTMLElement {
-  const close = anyFolderExpanded();
-  return h(
-    'button',
-    {
-      class: 'icon-btn expand-all',
-      title: close ? 'Close all folders' : 'Open all folders',
-      onClick: (e: MouseEvent) => {
-        e.stopPropagation();
-        toggleAllFoldersCollapsed();
-      },
-    },
-    close ? '⊟ Collapse All' : '⊞ Expand All',
-  );
 }
 
 function selectionBar(): HTMLElement {
