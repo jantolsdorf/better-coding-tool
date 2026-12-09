@@ -1,21 +1,47 @@
 // The application state: the project (documents, codes, coding) and the view state (UIState),
-// their persistence in local storage, change notification, and undo/redo.
+// their persistence (the project in the browser database, see db.ts; the view state in local
+// storage), change notification, and undo/redo.
 
 import { ensureGuids } from './guids';
+import { dbGet, dbPut } from './db';
 import { emptyProject, parseProject } from './parse';
 import type { Project, UIState } from './types';
 
-const PROJECT_KEY = 'bct:project:v1';
+/** Where projects were saved before the browser database (moved there once, see loadSavedProject). */
+const LEGACY_PROJECT_KEY = 'bct:project:v1';
+const PROJECT_DB_KEY = 'current';
 const UI_KEY = 'bct:ui:v1';
 
-function loadProject(): Project {
+/**
+ * Reads the saved project (call once, before the app is drawn). A project still in local storage
+ * from older versions is moved to the database; it is removed there only once it is stored.
+ */
+export async function loadSavedProject() {
+  let raw: string | undefined;
   try {
-    const raw = localStorage.getItem(PROJECT_KEY);
-    if (raw) return parseProject(JSON.parse(raw));
+    raw = await dbGet<string>('project', PROJECT_DB_KEY);
+  } catch (e) {
+    console.error('Could not read the saved project', e);
+  }
+  const legacy = raw ? null : localStorage.getItem(LEGACY_PROJECT_KEY);
+  if (legacy) raw = legacy;
+  if (!raw) return;
+  try {
+    project = parseProject(JSON.parse(raw));
   } catch (e) {
     console.error('Could not load saved project', e);
+    return;
   }
-  return emptyProject();
+  lastJson = JSON.stringify(project);
+  savedBytes = lastJson.length * 2;
+  if (legacy) {
+    try {
+      await dbPut('project', PROJECT_DB_KEY, lastJson);
+      localStorage.removeItem(LEGACY_PROJECT_KEY);
+    } catch (e) {
+      console.error('Could not move the project to the browser database', e);
+    }
+  }
 }
 
 function loadUI(): UIState {
@@ -70,9 +96,10 @@ function loadUI(): UIState {
   }
 }
 
-export let project: Project = loadProject();
+export let project: Project = emptyProject();
 export const ui: UIState = loadUI();
-export let savedBytes = JSON.stringify(project).length * 2;
+/** Size of the project as last stored (0 until then). */
+export let savedBytes = 0;
 
 const listeners: (() => void)[] = [];
 /** Calls `fn` after every change; returns a function that stops it. */
@@ -128,19 +155,53 @@ export function onSaveError(fn: () => void) {
 }
 
 let quotaWarned = false;
-function saveProject(json: string) {
-  try {
-    localStorage.setItem(PROJECT_KEY, json);
-    savedBytes = json.length * 2;
-    quotaWarned = false;
-  } catch (e) {
-    console.error(e);
-    if (!quotaWarned) {
-      quotaWarned = true;
-      saveErrorHandler?.();
-    }
-  }
+/** Writes are bundled: at most one at a time, and always of the latest project. */
+const SAVE_DELAY = 250;
+let pendingJson: string | null = null;
+let saveTimer = 0;
+let writing: Promise<void> | null = null;
+const savedListeners: (() => void)[] = [];
+/** Calls `fn` whenever the project has been stored (e.g. to show its size). */
+export function onSaved(fn: () => void) {
+  savedListeners.push(fn);
 }
+
+function saveProject(json: string) {
+  pendingJson = json;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => void flushSave(), SAVE_DELAY) as unknown as number;
+}
+
+/** Stores the latest project now (also when the page is hidden or closed). */
+export async function flushSave(): Promise<void> {
+  clearTimeout(saveTimer);
+  if (writing) await writing;
+  const json = pendingJson;
+  if (json === null) return;
+  pendingJson = null;
+  writing = dbPut('project', PROJECT_DB_KEY, json)
+    .then(() => {
+      savedBytes = json.length * 2;
+      quotaWarned = false;
+      savedListeners.forEach((fn) => fn());
+    })
+    .catch((e) => {
+      console.error(e);
+      // Try again with the next change.
+      pendingJson ??= json;
+      if (!quotaWarned) {
+        quotaWarned = true;
+        saveErrorHandler?.();
+      }
+    })
+    .finally(() => {
+      writing = null;
+    });
+  await writing;
+}
+
+/** Whether changes are not stored yet (e.g. to warn before the page is closed). */
+export const hasUnsavedChanges = () => pendingJson !== null || writing !== null;
 
 /** Persist the UI state without re-rendering (for settings only one view uses, which updates itself). */
 export function saveUI() {

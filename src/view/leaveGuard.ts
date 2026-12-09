@@ -7,10 +7,18 @@
 
 import './leaveGuard.css';
 import { exportProject, hasChangesNotDownloaded } from '../controller/transfer';
+import { flushSave, hasUnsavedChanges } from '../model/state';
 import { h } from './dom';
 
 export function initLeaveGuard() {
   window.addEventListener('beforeunload', (e) => {
+    // The last changes are still being stored in the browser: ask to stay a moment.
+    if (hasUnsavedChanges()) {
+      void flushSave();
+      e.preventDefault();
+      e.returnValue = '';
+      return;
+    }
     if (!hasChangesNotDownloaded()) return;
     e.preventDefault();
     e.returnValue = ''; // Needed by some browsers to show the confirmation.

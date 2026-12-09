@@ -26,7 +26,7 @@ import {
   importProjectInteractive,
 } from '../controller/transfer';
 import { removeCoderInteractive } from '../controller/comparison';
-import { canRedo, canUndo, project, savedBytes, ui } from '../model/state';
+import { canRedo, canUndo, onSaved, project, savedBytes, ui } from '../model/state';
 import type { UIState } from '../model/types';
 import { clearCodeSelection, copySelectedCodes, deleteSelectedCodes, renderDocScope, setCodebookFilter } from './codebookList';
 import { openChallengeReview } from './challengeReview';
@@ -63,6 +63,7 @@ let viewMenuSlot: HTMLElement;
 export function initTopbar() {
   coderBtn = $<HTMLButtonElement>('btn-coder');
   coderList = $('coder-list');
+  onSaved(showSaveStatus);
   saveStatus = $('save-status');
   backupStatus = $<HTMLButtonElement>('backup-status');
   backupStatus.addEventListener('click', exportProject);
@@ -208,8 +209,7 @@ export function renderTopbar() {
   renderCoderMenu();
   undoBtn.disabled = !canUndo();
   redoBtn.disabled = !canRedo();
-  const kb = savedBytes / 1024;
-  saveStatus.textContent = savedBytes ? `Saved in browser · ${kb < 1024 ? `${kb.toFixed(0)} KB` : `${(kb / 1024).toFixed(1)} MB`}` : '';
+  showSaveStatus();
   // Whether the latest changes are also in a downloaded copy; clicking downloads one.
   const pending = hasChangesNotDownloaded();
   backupStatus.hidden = !pending && !ui.backedUp;
@@ -228,6 +228,12 @@ function removeCoder(name: string) {
   const x = project.externalCodings.find((e) => e.coderName === name);
   if (x && (x.segments.length || x.memos.length)) removeCoderInteractive(x);
   else forgetCoderNow(name);
+}
+
+/** How much the browser stores for the project (updated after every save). */
+function showSaveStatus() {
+  const kb = savedBytes / 1024;
+  saveStatus.textContent = savedBytes ? `Saved in browser · ${kb < 1024 ? `${kb.toFixed(0)} KB` : `${(kb / 1024).toFixed(1)} MB`}` : '';
 }
 
 /** The coder menu: everyone coding in this project (switch with a click), a new coder, renaming. */

@@ -1,0 +1,139 @@
+/* A picture document (imageView.ts). */
+.viewer.is-image .viewer-scroll,
+.viewer.is-image .minimap {
+  display: none;
+}
+.image-view {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.image-view[hidden] {
+  display: none;
+}
+.image-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  background: var(--head);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.image-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+}
+.image-stage {
+  position: relative;
+  margin: 0 auto;
+  cursor: crosshair;
+  user-select: none;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.15);
+}
+.image-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.image-regions {
+  position: absolute;
+  inset: 0;
+}
+.image-region {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--region-color, #4f46e5);
+  background: var(--region-fill, transparent);
+}
+.image-region.mine {
+  cursor: pointer;
+}
+.image-region.mine:hover,
+.image-region.selected {
+  background: color-mix(in srgb, var(--region-color) 30%, transparent);
+}
+.image-region.selected {
+  cursor: move;
+  outline: 1px dashed var(--text);
+  outline-offset: 2px;
+  z-index: 2;
+}
+.image-region.other {
+  border-style: dashed;
+  pointer-events: none;
+}
+.image-region.draft {
+  border: 2px dashed var(--accent);
+  background: rgba(79, 70, 229, 0.12);
+}
+.image-region.flash {
+  animation: region-flash 1.4s ease-out;
+}
+@keyframes region-flash {
+  0%,
+  40% {
+    box-shadow: 0 0 0 4px var(--region-color);
+  }
+  100% {
+    box-shadow: none;
+  }
+}
+.image-region-label {
+  position: absolute;
+  left: -2px;
+  bottom: 100%;
+  max-width: 240px;
+  padding: 1px 6px;
+  font-size: 11px;
+  color: #fff;
+  background: var(--region-color);
+  border-radius: 4px 4px 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+}
+.image-region.mine:hover .image-region-label,
+.image-region.selected .image-region-label {
+  opacity: 1;
+}
+.image-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: var(--surface);
+  border: 2px solid var(--region-color);
+  border-radius: 2px;
+}
+.image-handle.nw { left: -6px; top: -6px; cursor: nwse-resize; }
+.image-handle.ne { right: -6px; top: -6px; cursor: nesw-resize; }
+.image-handle.sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
+.image-handle.se { right: -6px; bottom: -6px; cursor: nwse-resize; }
+.image-region-del {
+  position: absolute;
+  right: -2px;
+  top: -24px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--danger);
+  cursor: pointer;
+}
+.image-missing {
+  position: absolute;
+  inset: auto 16px 16px;
+  padding: 8px;
+  background: var(--surface);
+  border-radius: 6px;
+}

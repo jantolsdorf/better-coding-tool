@@ -16,6 +16,25 @@ export interface Doc {
    * and written as the element's GUID on every export, so other programs can recognise it again.
    */
   guid?: string;
+  /** Set for picture documents (PNG/JPEG); their `content` is empty. */
+  kind?: 'image';
+  /** The picture: its bytes are in IndexedDB under `id` (see imageStore.ts); size in pixels. */
+  image?: ImageInfo;
+}
+
+export interface ImageInfo {
+  id: string;
+  mime: 'image/png' | 'image/jpeg';
+  width: number;
+  height: number;
+}
+
+/** A rectangle of a picture, in its pixels (REFI-QDA PictureSelection). */
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export interface Code {
@@ -40,10 +59,12 @@ export interface Segment {
   id: string;
   docId: string;
   codeId: string;
-  /** Character offsets into Doc.content, end exclusive. */
+  /** Character offsets into Doc.content, end exclusive (0 and 0 for a region of a picture). */
   start: number;
   end: number;
   text: string;
+  /** For pictures: the coded region (then start = end = 0 and text is empty). */
+  rect?: Rect;
   createdAt: string;
   /** For consolidated segments: whose coding it was accepted from. */
   source?: string;

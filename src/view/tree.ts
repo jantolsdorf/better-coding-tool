@@ -84,7 +84,7 @@ export function renderTree(container: HTMLElement) {
   const rows = [rootRow, ...renderChildren(null, 0)];
   selection.order = rows.flatMap((r) => (r.dataset.key ? [r.dataset.key] : []));
   if (!project.docs.length && !project.folders.length) {
-    rows.push(h('p', { class: 'muted pad' }, 'Add .txt files with “+ Files” or drop them here.'));
+    rows.push(h('p', { class: 'muted pad' }, 'Add .txt files or PNG/JPEG pictures with “+ Files” or drop them here.'));
   }
   container.replaceChildren(...(selection.active ? [selectionBar()] : []), ...rows);
 }
@@ -210,7 +210,7 @@ function docRow(d: Doc, depth: number) {
       onClick: () => openDocument(d),
     },
     h('span', { class: 'caret' }),
-    h('span', { class: 'tree-icon' }, '📄'),
+    h('span', { class: 'tree-icon' }, d.kind === 'image' ? '🖼' : '📄'),
     h('span', { class: 'tree-name' }, d.name),
     consolidationBadge(d.id),
     count ? h('span', { class: 'badge accent', title: 'Coded segments' }, String(count)) : null,

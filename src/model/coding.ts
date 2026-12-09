@@ -5,7 +5,7 @@ import { getDoc } from './documents';
 import { activeConsolidation, activeLayer, editableSegmentLists, layerSegments } from './layers';
 import { addOrMerge } from './segmentOps';
 import { commit, project } from './state';
-import type { Code } from './types';
+import type { Code, Rect } from './types';
 import { now, uid } from './util';
 
 /** Codes the passage [start, end) of a document with the given code name or path, creating the code if needed. */
@@ -19,6 +19,36 @@ export function applyCode(docId: string, start: number, end: number, codeName: s
   commit();
   return { code, result };
 }
+
+/** Codes a rectangle of a picture (a new segment; regions are not merged). */
+export function applyCodeToRegion(docId: string, rect: Rect, codeName: string, colorForNew?: string, { another = false } = {}) {
+  const doc = getDoc(docId);
+  const name = codeName.trim();
+  if (!doc || !name || doc.kind !== 'image') return null;
+  const cons = activeLayer() === 'consolidated' ? activeConsolidation() : undefined;
+  const code = cons ? consolidationCodeFor(cons.codes, name, colorForNew) : another ? anotherCode(name, colorForNew) : codeForPath(name, colorForNew);
+  const list = layerSegments();
+  const r = roundRect(rect);
+  if (list.some((s) => s.docId === docId && s.codeId === code.id && s.rect && sameRect(s.rect, r))) return { code, result: 'contained' as const };
+  list.push({ id: uid('s'), docId, codeId: code.id, start: 0, end: 0, text: regionText(r), rect: r, createdAt: now(), author: project.coderName || undefined });
+  commit();
+  return { code, result: 'added' as const };
+}
+
+/** Moves or resizes a coded picture region. */
+export function resizeRegion(id: string, rect: Rect) {
+  const seg = editableSegmentLists().flat().find((s) => s.id === id);
+  if (!seg?.rect || rect.w < 1 || rect.h < 1) return;
+  seg.rect = roundRect(rect);
+  seg.text = regionText(seg.rect);
+  commit();
+}
+
+/** How a picture region reads where segments are listed as text (exports, code details). */
+export const regionText = (r: Rect) => `[Picture region ${r.w} × ${r.h} px at ${r.x}, ${r.y}]`;
+
+const roundRect = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) });
+const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
 /**
  * While coding into a consolidation: its code at the typed path (it has its own codebook),

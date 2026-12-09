@@ -1,5 +1,6 @@
 // controller/import-controller.ts
 import { defaultQdpxCoder, parseQdpx, qdpxToProject } from '../model/formats/refi';
+import { storeImageBytes } from '../model/imageStore';
 import type { ImportView, QdpxPurpose } from '../view/importView';
 import type { Project } from '../model/types';
 
@@ -17,6 +18,7 @@ export class ImportController {
     }
 
     this.view.showSkipped(parsed.skipped);
+    await storeImageBytes(parsed.images, (id) => parsed.docs.find((d) => d.image?.id === id)?.image?.mime);
     return qdpxToProject(parsed, mine);
   }
 }

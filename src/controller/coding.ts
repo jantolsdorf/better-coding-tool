@@ -1,8 +1,8 @@
 // User actions while coding text.
 
-import { applyCode, deleteSegment, resizeSegment } from '../model/coding';
+import { applyCode, applyCodeToRegion, deleteSegment, resizeRegion, resizeSegment } from '../model/coding';
 import { commitUI, ui } from '../model/state';
-import type { UIState } from '../model/types';
+import type { Rect, UIState } from '../model/types';
 import { toast } from '../view/feedback';
 
 export interface Entry {
@@ -62,6 +62,18 @@ export function codePassage(docId: string, start: number, end: number, codeNameO
   if (res?.result === 'extended') toast(`Extended the existing “${res.code.name}” segment to include this passage.`);
   if (res?.result === 'contained') toast(`This passage is already part of a “${res.code.name}” segment.`);
   return res;
+}
+
+/** Codes a rectangle of a picture with a typed name or path. */
+export function codeRegion(docId: string, rect: Rect, codeNameOrPath: string, colorForNew: string, opts: { another?: boolean } = {}) {
+  const res = applyCodeToRegion(docId, rect, codeNameOrPath, colorForNew, opts);
+  if (res?.result === 'contained') toast(`This region is already coded with “${res.code.name}”.`);
+  return res;
+}
+
+/** Moves or resizes a coded picture region. */
+export function resizeRegionTo(id: string, rect: Rect) {
+  resizeRegion(id, rect);
 }
 
 /** Moves the boundaries of a coded segment (dragging its pins). */

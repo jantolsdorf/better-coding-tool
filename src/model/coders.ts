@@ -14,9 +14,13 @@ export function matchDocs(theirs: Doc[]): { map: Map<string, string>; missing: D
   const map = new Map<string, string>();
   const missing: Doc[] = [];
   for (const t of theirs) {
-    const candidates = project.docs.filter((d) => d.content === t.content);
+    // Pictures: same type and size (their bytes are not compared), and the same GUID or name.
+    const candidates = t.image
+      ? project.docs.filter((d) => d.image && d.image.mime === t.image!.mime && d.image.width === t.image!.width && d.image.height === t.image!.height)
+      : project.docs.filter((d) => !d.image && d.content === t.content);
     // The same document (same GUID) first, then one with the same name.
-    const match = (t.guid && candidates.find((d) => d.guid === t.guid)) || candidates.find((d) => d.name === t.name) || candidates[0];
+    const match =
+      (t.guid && candidates.find((d) => d.guid === t.guid)) || candidates.find((d) => d.name === t.name) || (t.image ? undefined : candidates[0]);
     if (match) map.set(t.id, match.id);
     else missing.push(t);
   }

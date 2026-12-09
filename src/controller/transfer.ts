@@ -10,6 +10,7 @@ import {
   PROJECT_FILE_TYPES,
   buildCodebookJson,
   buildProjectZip,
+  restoreZipImages,
   isQdpxFile,
   readCodebookFile,
   readJson,
@@ -17,6 +18,7 @@ import {
 import { buildQdpx } from '../model/formats/refi';
 import { buildQdc } from '../model/formats/refiCodebook';
 import { emptyProject, parseProject } from '../model/parse';
+import { imageBytes } from '../model/imageStore';
 import { commitUI, project, projectFingerprint, replaceProject, ui } from '../model/state';
 import { memoColumns, tableColumns } from '../model/table';
 import type { Doc, Project } from '../model/types';
@@ -53,8 +55,14 @@ async function readProjectFile(file: File, purpose: QdpxPurpose = 'open'): Promi
     if (!p) throw new ImportCancelled();
     return p;
   }
-  return parseProject(readJson(bytes));
+  const data = readJson(bytes);
+  const p = parseProject(data);
+  await restoreZipImages(p, bytes, data);
+  return p;
 }
+
+/** The stored bytes of the project's pictures, for exports. */
+const pictureBytes = () => imageBytes(project.docs.flatMap((d) => (d.image ? [d.image.id] : [])));
 
 // ---------- backups ----------
 
@@ -86,7 +94,7 @@ export async function importProjectInteractive({ confirmReplace = true } = {}): 
     if (confirmReplace && (project.docs.length || project.codes.length)) {
       const answer = await importView.confirmReplace(file.name, project.docs.length, project.segments.length);
       if (!answer) return false;
-      if (answer === 'export') exportProject();
+      if (answer === 'export') await exportProject();
     }
 
     const me = project.coderName;
@@ -113,14 +121,14 @@ export function startNewProject() {
 }
 
 /** Downloads the whole project as a zip (a complete copy that can be opened again). */
-export function exportProject() {
-  downloadFile(`coding-${exportName()}-${today()}.zip`, buildProjectZip(), 'application/zip');
+export async function exportProject() {
+  downloadFile(`coding-${exportName()}-${today()}.zip`, buildProjectZip(await pictureBytes()), 'application/zip');
   markBackedUp();
 }
 
 /** The project in the REFI-QDA exchange format, for MAXQDA, NVivo, ATLAS.ti and others. */
-export function exportQdpx() {
-  downloadFile(`coding-${exportName()}-${today()}.qdpx`, buildQdpx(), 'application/zip');
+export async function exportQdpx() {
+  downloadFile(`coding-${exportName()}-${today()}.qdpx`, buildQdpx(await pictureBytes()), 'application/zip');
 }
 
 // ---------- other coders ----------

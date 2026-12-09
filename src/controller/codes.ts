@@ -23,7 +23,9 @@ import { dropSegments } from '../model/coding';
 import { commitUI, project, ui } from '../model/state';
 import type { Code, UIState } from '../model/types';
 import { now } from '../model/util';
+import { focusRegion } from '../view/document/imageView';
 import { pinSegment } from '../view/document/pins';
+import { getDoc, isImageDoc } from '../model/documents';
 import { focusSegment } from '../view/document/textView';
 import { askText, confirmAction, notify, toast } from '../view/feedback';
 
@@ -286,6 +288,7 @@ export function goToSegment(docId: string, start: number, end: number, segmentId
   commitUI();
   // After rendering (which is synchronous); not tied to a frame of the main window, which may be in the background.
   setTimeout(() => {
+    if (segmentId && isImageDoc(getDoc(docId))) return focusRegion(segmentId);
     focusSegment(start, end);
     if (segmentId) pinSegment(segmentId);
   }, 0);

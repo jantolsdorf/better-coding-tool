@@ -1,4 +1,4 @@
-// Creating and validating projects (e.g. from files or local storage).
+// Creating and validating projects (e.g. from files or the browser’s storage).
 
 import { ensureCodeOrder } from './codeOrder';
 import { ensureGuids } from './guids';
@@ -30,7 +30,9 @@ export function parseProject(data: unknown): Project {
   // A passage of a document: [start, end) with start < end.
   const validRange = (r: { docId: unknown; start: unknown; end: unknown } | null) =>
     !!r && typeof r.docId === 'string' && Number.isInteger(r.start) && Number.isInteger(r.end) && (r.start as number) >= 0 && (r.end as number) > (r.start as number);
-  const validSegment = (s: Segment) => validRange(s);
+  const validRect = (r: Segment['rect']) =>
+    !!r && [r.x, r.y, r.w, r.h].every((n) => typeof n === 'number' && Number.isFinite(n)) && r.w > 0 && r.h > 0;
+  const validSegment = (s: Segment) => (s?.rect ? typeof s.docId === 'string' && validRect(s.rect) : validRange(s));
   const validMemo = (m: Memo) => validRange(m) && typeof m.note === 'string';
   const externalCodings = arr<ExternalCoding>(d.externalCodings).map((x) => ({
     ...x,
@@ -48,7 +50,7 @@ export function parseProject(data: unknown): Project {
     version: 1,
     coderName: typeof d.coderName === 'string' ? d.coderName : '',
     folders: arr<Folder>(d.folders),
-    docs: arr<Doc>(d.docs).filter((doc) => typeof doc?.content === 'string'),
+    docs: arr<Doc>(d.docs).filter((doc) => typeof doc?.content === 'string' && (doc.kind !== 'image' || typeof doc.image?.id === 'string')),
     codes,
     segments: arr<Segment>(d.segments).filter(validSegment),
     memos: arr<Memo>(d.memos).filter(validMemo),

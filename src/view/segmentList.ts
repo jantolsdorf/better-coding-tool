@@ -8,8 +8,10 @@ import { activeLayer, layerCodes, layerSegments } from '../model/layers';
 import { lineLabel } from '../model/lines';
 import { memosOf } from '../model/memos';
 import { ui } from '../model/state';
-import type { Doc, Memo, Segment } from '../model/types';
+import { cachedImageUrl } from '../model/imageStore';
+import type { Doc, Memo, Rect, Segment } from '../model/types';
 import { openCodeDialog } from './codeDialog';
+import { focusRegion } from './document/imageView';
 import { activeSegment, onActiveSegmentChange, pinSegment } from './document/pins';
 import { focusSegment, setHoverRange } from './document/textView';
 import { h, hexToRgba } from './dom';
@@ -114,9 +116,10 @@ function segmentCard(doc: Doc, s: Segment): HTMLElement {
       class: 'seg-card' + (s.id === activeSegment() ? ' active' : ''),
       'data-id': s.id,
       style: { borderLeftColor: color },
-      onMouseenter: () => setHoverRange(s.start, s.end, color),
-      onMouseleave: () => setHoverRange(null),
+      onMouseenter: () => !s.rect && setHoverRange(s.start, s.end, color),
+      onMouseleave: () => !s.rect && setHoverRange(null),
       onClick: () => {
+        if (s.rect) return focusRegion(s.id);
         focusSegment(s.start, s.end);
         pinSegment(s.id);
       },
@@ -137,7 +140,7 @@ function segmentCard(doc: Doc, s: Segment): HTMLElement {
         },
         code?.name ?? '(unknown code)',
       ),
-      h('span', { class: 'seg-lines' }, lineLabel(doc, s.start, s.end)),
+      h('span', { class: 'seg-lines' }, s.rect ? `${s.rect.w} × ${s.rect.h} px` : lineLabel(doc, s.start, s.end)),
       h(
         'button',
         {
@@ -152,8 +155,23 @@ function segmentCard(doc: Doc, s: Segment): HTMLElement {
         h('i', { class: 'fa-solid fa-trash', 'aria-hidden': 'true' }),
       ),
     ),
-    h('div', { class: 'seg-text' }, s.text),
+    s.rect ? regionThumb(doc, s.rect) : h('div', { class: 'seg-text' }, s.text),
   );
   card.style.setProperty('--code-color', color);
   return card;
+}
+
+/** A picture region as a small cut-out of the picture (shown once the picture was loaded). */
+function regionThumb(doc: Doc, r: Rect): HTMLElement {
+  const url = doc.image && cachedImageUrl(doc.image.id);
+  const scale = Math.min(220 / r.w, 120 / r.h, 2);
+  const el = h('div', { class: 'seg-thumb', style: { width: `${Math.round(r.w * scale)}px`, height: `${Math.round(r.h * scale)}px` } });
+  if (url && doc.image) {
+    Object.assign(el.style, {
+      backgroundImage: `url("${url}")`,
+      backgroundSize: `${doc.image.width * scale}px ${doc.image.height * scale}px`,
+      backgroundPosition: `${-r.x * scale}px ${-r.y * scale}px`,
+    });
+  }
+  return el;
 }

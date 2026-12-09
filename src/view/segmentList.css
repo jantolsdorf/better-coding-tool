@@ -87,3 +87,13 @@
   background: color-mix(in srgb, var(--code-color) 14%, var(--surface));
   box-shadow: 0 0 0 2px var(--code-color);
 }
+
+/* A coded picture region (segmentList.ts regionThumb). */
+.seg-thumb {
+  margin-top: 4px;
+  max-width: 100%;
+  background-color: var(--hover);
+  background-repeat: no-repeat;
+  border: 1px solid var(--code-color, var(--border));
+  border-radius: 4px;
+}

@@ -15,12 +15,14 @@ export interface DocChecklistOptions {
   /** Keeps the search text across re-renders by the caller. */
   search?: { query: string };
   listClass?: string;
+  /** Only these documents are listed (e.g. no pictures for text tools). */
+  include?: (d: Doc) => boolean;
 }
 
 type Row = { folder: { id: string; name: string }; depth: number } | { doc: Doc; depth: number };
 
 /** The folders and documents to show, in tree order, for a search. */
-function rows(query: string): Row[] {
+function rows(query: string, include: (d: Doc) => boolean = () => true): Row[] {
   const q = query.trim().toLowerCase();
   const matches = (d: Doc) => !q || `${folderPath(d.folderId)} / ${d.name}`.toLowerCase().includes(q);
   const walk = (parentId: string | null, depth: number): Row[] => {
@@ -29,7 +31,7 @@ function rows(query: string): Row[] {
       const inner = walk(f.id, depth + 1);
       if (inner.length) out.push({ folder: f, depth }, ...inner);
     }
-    for (const d of project.docs.filter((x) => x.folderId === parentId && matches(x)).sort(byName)) out.push({ doc: d, depth });
+    for (const d of project.docs.filter((x) => x.folderId === parentId && include(x) && matches(x)).sort(byName)) out.push({ doc: d, depth });
     return out;
   };
   return walk(null, 0);
@@ -46,7 +48,7 @@ export function docChecklist(opts: DocChecklistOptions): HTMLElement {
     onChange();
   };
   const render = () => {
-    const shown = rows(search.query);
+    const shown = rows(search.query, opts.include);
     visible = shown.flatMap((r) => ('doc' in r ? [r.doc] : []));
     const pad = (depth: number) => `${depth * 16 + 4}px`;
     list.replaceChildren(

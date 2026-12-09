@@ -214,7 +214,7 @@ export function openCodeDialog(codeId: string) {
                   class: 'seg-body',
                   style: { background: hexToRgba(code.color, 0.04) }
                 },
-                h('span', { class: 'seg-lines' }, lineLabel(doc, s.start, s.end), jump, toggleRemove),
+                h('span', { class: 'seg-lines' }, s.rect ? 'Picture region' : lineLabel(doc, s.start, s.end), jump, toggleRemove),
                 h('span', {
                   class: 'seg-text', title: expanded.has(s.id) ? 'Collapse segment' : 'Show full segment',
                   'aria-expanded': String(expanded.has(s.id)),

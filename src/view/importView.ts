@@ -34,7 +34,7 @@ export class ImportView {
     /** Tells the user what could not be imported. */
     showSkipped(skipped: { sources: number; selections: number }): void {
         if (skipped.sources) {
-            toast(`Skipped ${skipped.sources} source(s) that are not text documents (e.g. PDFs, images, audio or video).`, 6000);
+            toast(`Skipped ${skipped.sources} source(s) that are not text documents or PNG/JPEG pictures (e.g. PDFs, audio or video).`, 6000);
         }
         if (skipped.selections) {
             toast(`Skipped ${skipped.selections} coding(s) that refer to a code missing from the codebook.`, 6000);

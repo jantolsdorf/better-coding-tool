@@ -5,8 +5,10 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { codebookEntries, type CodebookEntry } from '../codebookEntries';
 import { codesInTreeOrder } from '../codes';
 import { docsInTreeOrder, folderChain } from '../documents';
+import { imageExt, putImage } from '../imageStore';
 import { parseProject } from '../parse';
 import { project } from '../state';
+import type { Project } from '../types';
 import { codebookCSV } from './csv';
 import { isQdpx, parseQdpx } from './refi';
 import { isQdc, parseQdc } from './refiCodebook';
@@ -75,29 +77,38 @@ function pathSegment(name: string): string {
  * The whole project as a zip: project.json (everything, re-importable), every text file in its
  * folder structure under documents/, and the codebook as CSV.
  */
-export function buildProjectZip() {
+export function buildProjectZip(images: Map<string, Uint8Array> = new Map()) {
   const files: Record<string, Uint8Array> = {
-    [PROJECT_JSON]: strToU8(JSON.stringify(project, null, 1)),
     'codebook.csv': strToU8(codebookCSV()),
     'README.txt': strToU8(
       'Exported from Better Coding Tool on ' + new Date().toLocaleString() + '.\n\n' +
         `${PROJECT_JSON}  - the complete project (documents, folders, codebook, coding of all coders).\n` +
         '                Import this zip (or the json) with "Import project" or "Compare > Add a coder to compare".\n' +
-        'documents/    - the text files in their folder structure.\n' +
+        'documents/    - the text files and pictures in their folder structure.\n' +
         'codebook.csv  - the codes with colors and descriptions.\n',
     ),
   };
   const used = new Set<string>();
+  // Where each picture is in the zip (project.json records it, to read it back on import).
+  const imageFiles: Record<string, string> = {};
   for (const doc of docsInTreeOrder()) {
     const dir = ['documents', ...folderChain(doc.folderId).map(pathSegment)].join('/');
     const name = pathSegment(doc.name);
     const dot = name.lastIndexOf('.');
-    const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, '.txt'];
+    const fallbackExt = doc.image ? `.${imageExt(doc.image.mime)}` : '.txt';
+    const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, fallbackExt];
     let path = `${dir}/${base}${ext}`;
     for (let n = 2; used.has(path.toLowerCase()); n++) path = `${dir}/${base} (${n})${ext}`;
     used.add(path.toLowerCase());
-    files[path] = strToU8(doc.content);
+    if (doc.image) {
+      const bytes = images.get(doc.image.id);
+      if (bytes) {
+        files[path] = bytes;
+        imageFiles[doc.image.id] = path;
+      }
+    } else files[path] = strToU8(doc.content);
   }
+  files[PROJECT_JSON] = strToU8(JSON.stringify({ ...project, imageFiles }, null, 1));
   // Keep empty folders, too.
   for (const f of project.folders) {
     if (!project.docs.some((d) => d.folderId === f.id) && !project.folders.some((c) => c.parentId === f.id)) {
@@ -105,6 +116,24 @@ export function buildProjectZip() {
     }
   }
   return zipSync(files, { level: 6 });
+}
+
+/**
+ * Stores the pictures of an imported project zip (see buildProjectZip's imageFiles) in
+ * IndexedDB, under the ids the project's documents use. Missing ones stay missing.
+ */
+export async function restoreZipImages(p: Project, bytes: Uint8Array, data: unknown) {
+  const imageFiles = (data as { imageFiles?: Record<string, string> })?.imageFiles;
+  if (!isZip(bytes) || !imageFiles) return;
+  const wanted = new Set(p.docs.flatMap((d) => (d.image && imageFiles[d.image.id] ? [imageFiles[d.image.id]] : [])));
+  if (!wanted.size) return;
+  // The zip may have been repacked inside a folder: match by the end of the path.
+  const entries = unzipSync(bytes, { filter: (f) => [...wanted].some((w) => f.name === w || f.name.endsWith(`/${w}`)) });
+  for (const d of p.docs) {
+    const path = d.image && imageFiles[d.image.id];
+    const key = path && Object.keys(entries).find((n) => n === path || n.endsWith(`/${path}`));
+    if (d.image && key) await putImage(new Blob([entries[key] as BlobPart], { type: d.image.mime }), d.image.id);
+  }
 }
 
 /** Just the code system (names, colors, descriptions, hierarchy) as JSON. */

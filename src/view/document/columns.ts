@@ -52,7 +52,7 @@ export function buildColumns(doc: Doc) {
   memoCols = [];
   // The Codes switch hides all coder columns; the Memos switch all memo columns.
   columns = (ui.showCodes ? tableColumns() : []).map((col) => {
-    const segs = col.segments.filter((s) => s.docId === doc.id);
+    const segs = col.segments.filter((s) => s.docId === doc.id && !s.rect);
     const codes = new Map(col.codes.map((c) => [c.id, c]));
     const body = h('div', { class: 'col-body' });
     const el = h(

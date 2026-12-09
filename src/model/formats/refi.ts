@@ -7,7 +7,9 @@ import { codePathParts, codesInTreeOrder } from '../codes';
 import { docsInTreeOrder, folderChain, normalizeText } from '../documents';
 import { emptyProject } from '../parse';
 import { project } from '../state';
-import type { Code, Doc, ExternalCoding, Folder, Project, Segment } from '../types';
+import { regionText } from '../coding';
+import { headerSize, imageExt, imageMime } from '../imageStore';
+import type { Code, Doc, ExternalCoding, Folder, Project, Rect, Segment } from '../types';
 import { isGuid, uid } from '../util';
 import { attr, byLocal, children, codeXml, exportGuid, parseCodes, uuid, type ExportCode } from './refiCodebook';
 
@@ -34,7 +36,8 @@ function codePointIndex(text: string): Uint32Array {
  * The project as a .qdpx file. Your coding and the coding of every other coder become the
  * codings of separate users; their codes are merged into one codebook by path.
  */
-export function buildQdpx() {
+/** `images`: the bytes of the pictures (by Doc.image.id), read from IndexedDB by the caller. */
+export function buildQdpx(images: Map<string, Uint8Array> = new Map()) {
   const now = new Date().toISOString();
   const users = [{ guid: uuid(), name: project.coderName || 'Coder', codes: project.codes, segments: project.segments }];
   for (const x of project.externalCodings) users.push({ guid: uuid(), name: x.coderName, codes: x.codes, segments: x.segments });
@@ -71,12 +74,13 @@ export function buildQdpx() {
   const sources = docsInTreeOrder().map((doc) => {
     const guid = exportGuid(doc.guid, used);
     docGuid.set(doc.id, guid);
+    if (doc.image) return pictureSourceXml(doc, guid);
     files[`sources/${guid}.txt`] = strToU8(doc.content);
     const cp = codePointIndex(doc.content);
     const selections = users.flatMap((u) => {
       const codes = new Map(u.codes.map((c) => [c.id, c]));
       return u.segments
-        .filter((s) => s.docId === doc.id && s.end <= doc.content.length && codes.has(s.codeId))
+        .filter((s) => s.docId === doc.id && !s.rect && s.end <= doc.content.length && codes.has(s.codeId))
         .sort((a, b) => a.start - b.start)
         .map((s) => {
           const when = attr('creationDateTime', s.createdAt);
@@ -96,6 +100,35 @@ export function buildQdpx() {
       (selections.length ? `>\n${selections.join('')}    </TextSource>\n` : '/>\n')
     );
   });
+
+  /** A picture with its coded rectangles (PictureSelection: firstX/Y top left, secondX/Y bottom right, in pixels). */
+  function pictureSourceXml(doc: Doc, guid: string): string {
+    const img = doc.image!;
+    const file = `${guid}.${imageExt(img.mime)}`;
+    const bytes = images.get(img.id);
+    if (bytes) files[`sources/${file}`] = bytes;
+    const selections = users.flatMap((u) => {
+      const codes = new Map(u.codes.map((c) => [c.id, c]));
+      return u.segments
+        .filter((s) => s.docId === doc.id && s.rect && codes.has(s.codeId))
+        .map((s) => {
+          const r = s.rect!;
+          const when = attr('creationDateTime', s.createdAt);
+          return (
+            `      <PictureSelection${attr('guid', uuid())}${attr('name', `${r.w} × ${r.h} px`)}` +
+            `${attr('firstX', r.x)}${attr('firstY', r.y)}${attr('secondX', r.x + r.w)}${attr('secondY', r.y + r.h)}${attr('creatingUser', u.guid)}${when}>\n` +
+            `        <Coding${attr('guid', uuid())}${attr('creatingUser', u.guid)}${when}>` +
+            `<CodeRef${attr('targetGUID', codeGuid.get(codes.get(s.codeId)!))}/></Coding>\n` +
+            `      </PictureSelection>\n`
+          );
+        });
+    });
+    return (
+      `    <PictureSource${attr('guid', guid)}${attr('name', doc.name)}${attr('path', `internal://${file}`)}` +
+      `${attr('creatingUser', users[0].guid)}${attr('creationDateTime', doc.addedAt)}` +
+      (selections.length ? `>\n${selections.join('')}    </PictureSource>\n` : '/>\n')
+    );
+  }
 
   // Folders become sets (named by their path), since REFI-QDA has no folders.
   const sets = project.folders
@@ -139,6 +172,8 @@ export interface ParsedQdpx {
   docs: Doc[];
   codes: Code[];
   segmentsByUser: Map<string, Segment[]>;
+  /** The bytes of the pictures, by Doc.image.id (to store with `storeImage` before use). */
+  images: Map<string, Uint8Array>;
 }
 
 /** Whether a zip is a REFI-QDA project (contains a .qde file). */
@@ -162,12 +197,17 @@ export function parseQdpx(bytes: Uint8Array): ParsedQdpx {
 
   // Source files by lower-cased file name, wherever they sit in the zip.
   const fileByName = new Map(names.map((n) => [n.split('/').pop()!.toLowerCase(), n]));
-  const readSourceText = (path: string | null): string | null => {
+  const sourceFile = (path: string | null): { name: string; bytes: Uint8Array } | null => {
     if (!path) return null;
     const file = decodeURIComponent(path.replace(/^internal:\/\//i, '').replace(/\\/g, '/').split('/').pop() ?? '');
     const entry = fileByName.get(file.toLowerCase());
-    return entry ? strFromU8(entries[entry]) : null;
+    return entry ? { name: file, bytes: entries[entry] } : null;
   };
+  const readSourceText = (path: string | null): string | null => {
+    const f = sourceFile(path);
+    return f ? strFromU8(f.bytes) : null;
+  };
+  const images = new Map<string, Uint8Array>();
 
   const userNames = new Map(byLocal(root, 'User').map((u) => [u.getAttribute('guid') ?? '', u.getAttribute('name') || 'Unnamed coder']));
 
@@ -184,6 +224,10 @@ export function parseQdpx(bytes: Uint8Array): ParsedQdpx {
   const sourcesEl = byLocal(root, 'Sources')[0];
   const sourceEls = sourcesEl ? [...sourcesEl.children] : [];
   for (const src of sourceEls) {
+    if (src.localName === 'PictureSource') {
+      readPicture(src);
+      continue;
+    }
     if (src.localName !== 'TextSource') {
       skipped.sources++;
       continue;
@@ -225,7 +269,46 @@ export function parseQdpx(bytes: Uint8Array): ParsedQdpx {
     // Codings of a whole source cover the whole text.
     for (const coding of children(src, 'Coding')) addCoding(coding, 0, content.length, srcUser, '');
   }
-  if (!docs.length && sourceEls.length) throw new Error('The project contains no text documents that could be read.');
+  /** A PNG/JPEG picture and its coded rectangles; other picture types are skipped. */
+  function readPicture(src: Element) {
+    const file = sourceFile(src.getAttribute('path'));
+    const mime = file && imageMime(file.name);
+    const size = file && mime ? headerSize(file.bytes) : null;
+    if (!file || !mime || !size?.width || !size.height) return void skipped.sources++;
+    const image = { id: uid('img'), mime, width: size.width, height: size.height };
+    images.set(image.id, file.bytes);
+    const d: Doc = { id: uid('d'), name: src.getAttribute('name') || file.name, folderId: null, content: '', addedAt: src.getAttribute('creationDateTime') || new Date().toISOString(), kind: 'image', image };
+    const srcGuid = src.getAttribute('guid');
+    if (isGuid(srcGuid) && !docs.some((x) => x.guid === srcGuid)) d.guid = srcGuid;
+    docs.push(d);
+    docByGuid.set(srcGuid ?? '', d);
+    const addCoding = (coding: Element, rect: Rect, fallbackUser: string, fallbackDate: string) => {
+      const code = codeByGuid.get(children(coding, 'CodeRef')[0]?.getAttribute('targetGUID') ?? '');
+      if (!code || rect.w <= 0 || rect.h <= 0) return void skipped.selections++;
+      const user = coding.getAttribute('creatingUser') || fallbackUser;
+      const list = segmentsByUser.get(user) ?? [];
+      segmentsByUser.set(user, list);
+      if (list.some((s) => s.docId === d.id && s.codeId === code.id && s.rect && s.rect.x === rect.x && s.rect.y === rect.y && s.rect.w === rect.w && s.rect.h === rect.h)) return;
+      list.push({ id: uid('s'), docId: d.id, codeId: code.id, start: 0, end: 0, text: regionText(rect), rect, createdAt: coding.getAttribute('creationDateTime') || fallbackDate });
+    };
+    const srcUser = src.getAttribute('creatingUser') ?? '';
+    for (const sel of children(src, 'PictureSelection')) {
+      const [x1, y1, x2, y2] = ['firstX', 'firstY', 'secondX', 'secondY'].map((a) => Math.round(Number(sel.getAttribute(a))));
+      if (![x1, y1, x2, y2].every(Number.isFinite)) {
+        skipped.selections++;
+        continue;
+      }
+      const x = Math.max(0, Math.min(x1, x2));
+      const y = Math.max(0, Math.min(y1, y2));
+      const rect = { x, y, w: Math.min(image.width, Math.max(x1, x2)) - x, h: Math.min(image.height, Math.max(y1, y2)) - y };
+      const selUser = sel.getAttribute('creatingUser') || srcUser;
+      for (const coding of children(sel, 'Coding')) addCoding(coding, rect, selUser, sel.getAttribute('creationDateTime') ?? '');
+    }
+    // Codings of a whole picture cover all of it.
+    for (const coding of children(src, 'Coding')) addCoding(coding, { x: 0, y: 0, w: image.width, h: image.height }, srcUser, '');
+  }
+
+  if (!docs.length && sourceEls.length) throw new Error('The project contains no text documents or pictures that could be read.');
 
   // Sets become folders ("A / B" names become nested folders); a document goes into its first set.
   const folders: Folder[] = [];
@@ -247,7 +330,7 @@ export function parseQdpx(bytes: Uint8Array): ParsedQdpx {
 
   // Decide whose coding is "yours".
   const users: QdpxUser[] = [...segmentsByUser].map(([guid, list]) => ({ guid, name: userNames.get(guid) || 'Unknown coder', codings: list.length }));
-  return { users, skipped, folders, docs, codes, segmentsByUser };
+  return { users, skipped, folders, docs, codes, segmentsByUser, images };
 }
 
 /**

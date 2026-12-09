@@ -1,10 +1,13 @@
 // Documents and folders.
 
 import { commit, project, ui } from './state';
-import type { Doc, Folder } from './types';
+import type { Doc, Folder, ImageInfo } from './types';
 import { byName, now, uid } from './util';
 
 export const getDoc = (id: string | null) => (id ? project.docs.find((d) => d.id === id) : undefined);
+/** Whether a document is a picture (coded by regions, not text). */
+export const isImageDoc = (d: Doc | null | undefined): boolean => d?.kind === 'image';
+
 export const currentDoc = () => getDoc(ui.selectedDocId) ?? null;
 
 /** Folder names from the top level down to `folderId`. */
@@ -56,6 +59,14 @@ export function folderContents(id: string): { folders: number; docs: Doc[] } {
 
 export function normalizeText(t: string): string {
   return t.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+}
+
+/** Adds picture documents (their bytes already stored, see imageStore.ts). */
+export function addImageDocs(files: { name: string; image: ImageInfo }[], folderId: string | null): Doc[] {
+  const docs: Doc[] = files.map((f) => ({ id: uid('d'), name: f.name, folderId, content: '', addedAt: now(), kind: 'image', image: f.image }));
+  project.docs.push(...docs);
+  commit();
+  return docs;
 }
 
 export function addDocs(files: { name: string; content: string }[], folderId: string | null): Doc[] {

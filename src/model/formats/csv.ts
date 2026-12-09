@@ -42,7 +42,7 @@ export function tableCSV(docs: Doc[], cols: TableColumn[], memoCols: MemoColumn[
       // Full paths, since the same name can occur under different parent codes.
       const names = new Map(col.codes.map((c) => [c.id, codePath(c, col.codes)]));
       const perLine = lines.map(() => new Set<string>());
-      const segs = col.segments.filter((s) => s.docId === doc.id).sort((a, b) => a.start - b.start);
+      const segs = col.segments.filter((s) => s.docId === doc.id && !s.rect).sort((a, b) => a.start - b.start);
       for (const s of segs) {
         const [a, b] = lineSpan(doc, s.start, s.end);
         const name = names.get(s.codeId) ?? '(unknown code)';
@@ -68,7 +68,7 @@ export function segmentsCSV(): string {
     for (const s of segments) {
       const doc = getDoc(s.docId);
       if (!doc) continue;
-      const [a, b] = lineSpan(doc, s.start, s.end);
+      const [a, b] = s.rect ? ['', ''] : lineSpan(doc, s.start, s.end);
       rows.push([coder, folderPath(doc.folderId), doc.name, byId.get(s.codeId) ?? '', a, b, s.start, s.end, s.text]);
     }
   };

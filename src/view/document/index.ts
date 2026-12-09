@@ -15,13 +15,14 @@ import {
 import { setChallengeMode } from '../../controller/challenges';
 import { compareCodings, decisionOf, isDocDone, isFromConsolidation, matchingItems, progress } from '../../model/consolidation';
 import { setTextZoom, TEXT_ZOOM } from '../../controller/preferences';
-import { currentDoc, folderPath } from '../../model/documents';
+import { currentDoc, folderPath, isImageDoc } from '../../model/documents';
 import { activeConsolidation, activeLayer, consolidations, layerSegments } from '../../model/layers';
 import { project, ui } from '../../model/state';
 import { comparedColumns, TEXT_KEY } from '../../model/table';
 import type { Doc } from '../../model/types';
 import { h } from '../dom';
 import { closeCodeBox, initCodeBox } from './codeBox';
+import { createImageView, hideImageView, renderImageView } from './imageView';
 import { closeFind, createFindBar, findOpen, openFind, refreshFind } from './find';
 import { hidePins, initPins } from './pins';
 import { createMinimap, scheduleMinimap } from './minimap';
@@ -42,6 +43,8 @@ import {
 
 let root: HTMLElement;
 let headerEl: HTMLElement;
+/** The picture document shown, if one is. */
+let imageDocId: string | null = null;
 let onPopout: (() => void) | null = null;
 
 /** What the text's ⧉ button does (open the text in a separate window or bring it back). */
@@ -52,7 +55,7 @@ export function setViewerPopoutHandler(fn: () => void) {
 export function initDocumentView(el: HTMLElement, empty: HTMLElement) {
   root = el;
   headerEl = h('div', { class: 'viewer-header' });
-  root.append(headerEl, h('div', { class: 'viewer-body' }, createTextArea(), createMinimap()), empty);
+  root.append(headerEl, h('div', { class: 'viewer-body' }, createTextArea(), createMinimap(), createImageView()), empty);
   // The find bar drops down from the text column's header, under its Find button.
   textHeadActions.parentElement!.append(createFindBar());
   makeColumnDraggable(textCol, TEXT_KEY);
@@ -76,6 +79,23 @@ export function renderDocumentView() {
     scheduleMinimap(null);
     return;
   }
+  root.classList.toggle('is-image', isImageDoc(doc));
+  if (isImageDoc(doc)) {
+    // A picture: no text, columns or minimap (see imageView.ts).
+    if (doc.id !== imageDocId) closeCodeBox();
+    imageDocId = doc.id;
+    if (renderedDocId) {
+      hidePins();
+      clearText();
+    }
+    closeFind();
+    scheduleMinimap(null);
+    renderHeader(doc);
+    renderImageView(doc);
+    return;
+  }
+  imageDocId = null;
+  hideImageView();
   if (doc.id !== renderedDocId || doc.content !== renderedContent) {
     closeCodeBox();
     hidePins();
@@ -127,13 +147,13 @@ function renderHeader(doc: Doc) {
   const path = folderPath(doc.folderId);
   const layer = activeLayer();
   const count = layerSegments(layer).filter((s) => s.docId === doc.id).length;
-  const into = layer === 'consolidated' ? ' · New codes go into the consolidated coding' : ' · Select text to code it';
+  const into = layer === 'consolidated' ? ' · New codes go into the consolidated coding' : doc.image ? ' · Drag on the picture to code a region' : ' · Select text to code it';
   headerEl.replaceChildren(
     h('div', { class: 'vh-title' }, path ? h('span', { class: 'vh-path' }, `${path} / `) : null, doc.name),
     h(
       'div',
       { class: 'vh-meta' },
-      `${lineCount()} lines · ${count} ${layer === 'consolidated' ? 'consolidated' : 'coded'} segment${count === 1 ? '' : 's'}${into}`,
+      `${doc.image ? `Picture ${doc.image.width} × ${doc.image.height} px` : `${lineCount()} lines`} · ${count} ${layer === 'consolidated' ? 'consolidated' : 'coded'} segment${count === 1 ? '' : 's'}${into}`,
     ),
     h(
       'div',

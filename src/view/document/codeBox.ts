@@ -3,7 +3,7 @@
 // the keyboard, so coding a passage takes no clicks beyond the selection.
 
 import './codeBox.css';
-import { codePassage, inVivoName, parseEntry, setCodeBoxHelp, setCodeBoxSubcodes, setCodeTarget, type Entry } from '../../controller/coding';
+import { codePassage, codeRegion, inVivoName, parseEntry, setCodeBoxHelp, setCodeBoxSubcodes, setCodeTarget, type Entry } from '../../controller/coding';
 import { addMemoToPassage } from '../../controller/memos';
 import {
   codeChain,
@@ -19,7 +19,7 @@ import { currentDoc } from '../../model/documents';
 import { activeConsolidation, activeLayer } from '../../model/layers';
 import { lineLabel } from '../../model/lines';
 import { project, ui } from '../../model/state';
-import type { Code, Doc } from '../../model/types';
+import type { Code, Doc, Rect } from '../../model/types';
 import { h } from '../dom';
 import { onEveryDocument } from '../windows';
 import { codeTreeRows, treeRowClass, treeRowContent, type TreeRow } from '../codeTree';
@@ -31,6 +31,8 @@ import { gridEl, pointToOffset, rangeFor, renderedDocId, setNamedHighlight, text
 interface Popup {
   el: HTMLElement;
   docId: string;
+  /** For a picture: the region to code (start and end are then unused), and where the box is shown. */
+  region?: Region;
   start: number;
   end: number;
   input: HTMLInputElement;
@@ -57,6 +59,13 @@ interface Popup {
    */
   tabbing?: { value: string; typed: string };
   counts: Map<string, number>;
+}
+
+/** A region of a picture to code: drawn in `host` (positioned), at `anchor` (px within host). */
+export interface Region {
+  rect: Rect;
+  host: HTMLElement;
+  anchor: { left: number; top: number; bottom: number };
 }
 
 let popup: Popup | null = null;
@@ -89,10 +98,22 @@ function onSelectionDone() {
   if (end > start) openCodeBox(doc, start, end);
 }
 
-function openCodeBox(doc: Doc, start: number, end: number) {
+let onRegionBoxClosed: (() => void) | null = null;
+/** Called when a picture region's box closes (the picture view then removes the drawn rectangle). */
+export function setRegionBoxClosed(fn: () => void) {
+  onRegionBoxClosed = fn;
+}
+
+/** Opens the code box for a rectangle of a picture (see imageView.ts). */
+export function openRegionCodeBox(doc: Doc, region: Region) {
+  openCodeBox(doc, 0, 0, region);
+}
+
+function openCodeBox(doc: Doc, start: number, end: number, region?: Region) {
   closeCodeBox();
-  const range = rangeFor(start, end);
-  const grid = gridEl.getBoundingClientRect();
+  const range = region ? null : rangeFor(start, end);
+  const host = region?.host ?? gridEl;
+  const grid = host.getBoundingClientRect();
 
   const input = h('input', {
     type: 'text',
@@ -171,7 +192,12 @@ function openCodeBox(doc: Doc, start: number, end: number) {
     },
     ...copyLabel(),
   );
-  const meta = h('span', { class: 'grow' }, `${lineLabel(doc, start, end)} · ${end - start} characters`);
+  const meta = h(
+    'span',
+    { class: 'grow' },
+    region ? `Picture region · ${Math.round(region.rect.w)} × ${Math.round(region.rect.h)} px` : `${lineLabel(doc, start, end)} · ${end - start} characters`,
+  );
+  if (region) copyBtn.hidden = true;
   const el = h(
     'div',
     { class: 'code-popup' },
@@ -191,11 +217,11 @@ function openCodeBox(doc: Doc, start: number, end: number) {
     list,
     help,
   );
-  gridEl.append(el);
+  host.append(el);
 
   popup = {
-    el, docId: doc.id, start, end, input, color, kind, list, target, help, hint,
-    entry: parseEntry(''), inVivo: inVivoName(doc.content.slice(start, end)),
+    el, docId: doc.id, region, start, end, input, color, kind, list, target, help, hint,
+    entry: parseEntry(''), inVivo: region ? '' : inVivoName(doc.content.slice(start, end)),
     rows: [], items: [], exact: undefined, pathExists: false, active: -1, counts: segmentCounts(),
   };
   // As wide as all codes need (listed as a tree, subcodes too), within the text area; it then
@@ -206,6 +232,15 @@ function openCodeBox(doc: Doc, start: number, end: number) {
   measuringAll = false;
   refreshSuggestions();
   el.style.setProperty('--box-width', `${width}px`);
+  if (region) {
+    placeRegionBox(el, region, width);
+    input.addEventListener('input', refreshSuggestions);
+    input.addEventListener('keydown', onKey);
+    refreshSuggestions();
+    renderTarget();
+    input.focus({ preventScroll: true });
+    return;
+  }
   placeBox(el, start, end, width);
   setNamedHighlight('qc-pending', range, 10);
   // Pins at both ends adjust the passage before it is coded.
@@ -276,6 +311,14 @@ function placeBox(el: HTMLElement, start: number, end: number, width: number) {
   }
 }
 
+/** Below the picture region (or above it if there is more room there), within the picture area. */
+function placeRegionBox(el: HTMLElement, region: Region, width: number) {
+  const hostW = region.host.clientWidth;
+  el.style.setProperty('--box-left', `${Math.max(8, Math.min(region.anchor.left, hostW - width - 8))}px`);
+  el.style.setProperty('--box-top', `${region.anchor.bottom + 8}px`);
+  el.classList.remove('above');
+}
+
 /** A Font Awesome icon. */
 const icon = (cls: string) => h('i', { class: cls, 'aria-hidden': 'true' });
 const copyLabel = () => [icon('fa-regular fa-copy'), 'Copy selected'];
@@ -298,9 +341,11 @@ async function copyPassage() {
 
 export function closeCodeBox() {
   if (!popup) return;
-  hidePins();
+  const region = popup.region;
   popup.el.remove();
   popup = null;
+  if (region) return onRegionBoxClosed?.();
+  hidePins();
   setNamedHighlight('qc-pending', null, 0);
 }
 
@@ -637,6 +682,7 @@ function apply(keepOpen: boolean) {
   const p = popup;
   if (!p) return;
   if (p.entry.kind === 'memo') {
+    if (p.region) return toast('Memos can only be added to text passages.');
     if (!addMemoToPassage(p.docId, p.start, p.end, p.entry.text)) return;
   } else {
     // A chosen suggestion is applied by its full path, so codes with the same name stay distinct.
@@ -648,7 +694,8 @@ function apply(keepOpen: boolean) {
     if (!splitCodePath(name).length) return;
     // "Create another code" highlighted: a new code even though one has the typed path.
     const another = !chosen && p.pathExists && !!p.entry.text.trim();
-    codePassage(p.docId, p.start, p.end, name, p.color.value, { another });
+    if (p.region) codeRegion(p.docId, p.region.rect, name, p.color.value, { another });
+    else codePassage(p.docId, p.start, p.end, name, p.color.value, { another });
   }
   if (!keepOpen) return closeCodeBox();
   // Ready for the next code (a memo prefix is not kept: codes are the default).

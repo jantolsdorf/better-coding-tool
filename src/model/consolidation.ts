@@ -370,7 +370,8 @@ function entriesOf(doc: Doc, col: TableColumn): Entry[] {
   const codes = new Map(col.codes.map((c) => [c.id, c]));
   return col.segments.flatMap((seg) => {
     const code = seg.docId === doc.id ? codes.get(seg.codeId) : undefined;
-    if (!code) return [];
+    // Picture regions are not compared yet.
+    if (!code || seg.rect) return [];
     const path = codePathParts(code, col.codes).map((p) => p.trim().toLowerCase()).join('>');
     return [{ seg, code, path, lines: lineSpan(doc, seg.start, seg.end) }];
   });

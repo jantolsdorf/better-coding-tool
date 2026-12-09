@@ -1,7 +1,7 @@
 // Find in the open document: a bar above the text (Cmd/Ctrl+F) that highlights every match and
 // steps through them.
 
-import { currentDoc } from '../../model/documents';
+import { currentDoc, isImageDoc } from '../../model/documents';
 import { findMatches } from '../../model/search';
 import { h } from '../dom';
 import { rangeFor, renderedDocId, scrollToPassage, setNamedHighlights } from './textView';
@@ -47,7 +47,7 @@ export function createFindBar(): HTMLElement {
   });
   bar.addEventListener('mousedown', (e) => e.stopPropagation());
   document.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'f' && currentDoc()) {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'f' && currentDoc() && !isImageDoc(currentDoc())) {
       e.preventDefault();
       const picked = window.getSelection()?.toString().trim();
       openFind(picked && !picked.includes('\n') ? picked : undefined);

@@ -18,6 +18,8 @@ export interface CopyGroup {
 export function identicalGroups(docs: Doc[]): CopyGroup[] {
   const byText = new Map<string, Doc[]>();
   for (const d of docs) {
+    // Pictures are not merged (they have no text to compare).
+    if (d.kind === 'image') continue;
     if (!byText.has(d.content)) byText.set(d.content, []);
     byText.get(d.content)!.push(d);
   }

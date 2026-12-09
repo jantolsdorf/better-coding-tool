@@ -2,6 +2,7 @@
 
 import {
   addDocs,
+  addImageDocs,
   addFolder,
   currentDoc,
   deleteDoc,
@@ -15,6 +16,7 @@ import {
   renameDoc,
   renameFolder,
 } from '../model/documents';
+import { imageMime, storeImage } from '../model/imageStore';
 import { identicalGroups, mergeCopies } from '../model/mergeDocs';
 import { SAMPLE_NAME, SAMPLE_TEXT } from '../model/sample';
 import { commitUI, project, ui } from '../model/state';
@@ -39,21 +41,44 @@ function addDocuments(files: { name: string; content: string }[], folderId: stri
   return docs;
 }
 
-/** Adds the .txt files among `files` (e.g. dropped on the document list) to a folder. */
+/** Adds the .txt, .png and .jpg files among `files` (e.g. dropped on the document list) to a folder. */
 export async function addTextFiles(files: File[], folderId: string | null) {
   const txt = files.filter((f) => /\.txt$/i.test(f.name) || f.type === 'text/plain');
-  const skipped = files.length - txt.length;
+  const images = files.filter((f) => !txt.includes(f) && imageMime(f.type || f.name));
+  const skipped = files.length - txt.length - images.length;
   if (txt.length) {
     const contents = await Promise.all(txt.map(async (f) => ({ name: f.name, content: await f.text() })));
     addDocuments(contents, folderId);
-    toast(`Added ${txt.length} document${txt.length === 1 ? '' : 's'}.`);
   }
-  if (skipped) toast(`Skipped ${skipped} file${skipped === 1 ? '' : 's'} that ${skipped === 1 ? 'is' : 'are'} not .txt.`);
+  if (images.length) {
+    const stored = await Promise.all(
+      images.map(async (f) => {
+        try {
+          return { name: f.name, image: await storeImage(f, imageMime(f.type || f.name)!) };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const ok = stored.filter((x): x is NonNullable<typeof x> => !!x && x.image.width > 0);
+    if (ok.length) {
+      expand(folderId);
+      const docs = addImageDocs(ok, folderId);
+      if (!currentDoc()) {
+        ui.selectedDocId = docs[0].id;
+        commitUI();
+      }
+    }
+    if (ok.length < images.length) toast(`${images.length - ok.length} picture${images.length - ok.length === 1 ? '' : 's'} could not be read.`);
+  }
+  const added = txt.length + images.length;
+  if (added) toast(`Added ${added} document${added === 1 ? '' : 's'}.`);
+  if (skipped) toast(`Skipped ${skipped} file${skipped === 1 ? '' : 's'} that ${skipped === 1 ? 'is' : 'are'} not .txt, .png or .jpg.`);
 }
 
-/** Lets the user choose .txt files and adds them to the selected folder. */
+/** Lets the user choose .txt files or pictures and adds them to the selected folder. */
 export async function addFilesFromPicker() {
-  const files = await pickFiles('.txt,text/plain', true);
+  const files = await pickFiles('.txt,text/plain,.png,.jpg,.jpeg,image/png,image/jpeg', true);
   if (files.length) await addTextFiles(files, ui.selectedFolderId);
 }
 
