@@ -448,7 +448,18 @@ export function saveUI() {
 }
 
 /** Persist the project (recording an undo step if it changed) and re-render. */
+let beforeCommit: ((previous: () => Project) => void) | null = null;
+
+/** Runs `fn` at each commit before the change is stored (same undo step); `previous` reads the last committed project. */
+export function onBeforeCommit(fn: (previous: () => Project) => void) {
+  beforeCommit = fn;
+}
+
 export function commit() {
+  if (!readOnly && beforeCommit) {
+    let prev: Project | undefined;
+    beforeCommit(() => (prev ??= JSON.parse(lastJson) as Project));
+  }
   // New codes and documents get their GUID here, once (they keep it from then on).
   ensureGuids(project);
   const json = JSON.stringify(project);

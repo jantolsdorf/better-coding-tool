@@ -20,6 +20,7 @@ import {
   updateCode,
 } from '../model/codes';
 import { dropSegments } from '../model/coding';
+import { activeConsolidation } from '../model/layers';
 import { commitUI, project, ui } from '../model/state';
 import type { Code, UIState } from '../model/types';
 import { now } from '../model/util';
@@ -88,7 +89,7 @@ export async function mergeDroppedCode(fromId: string, intoId: string) {
   const into = codeById(intoId);
   if (!from || !into) return;
   const n = project.segments.filter((s) => s.codeId === from.id).length;
-  const question = `Its ${n} segment(s) and any subcodes move to “${into.name}”, and “${from.name}” is removed.`;
+  const question = `Its ${n} segment(s) and any subcodes move to “${into.name}”, and “${from.name}” is removed.` + (allCodersNote() ? `\n${allCodersNote()}` : '');
   if (await confirmAction(question, { title: `Merge “${from.name}” into “${into.name}”?`, confirm: 'Merge' })) {
     mergeCode(from.id, into.id);
   }
@@ -107,6 +108,7 @@ export async function mergeCodeInteractive(code: Code, targetId: string): Promis
       : `• It has no coded segments.`,
     subcodes ? `• Its ${plural(subcodes, 'subcode')} move under “${target.name}”.` : '',
     code.description?.trim() ? `• Its description is not kept: “${target.name}” keeps its own.` : '',
+    allCodersNote() ? `• ${allCodersNote()}` : '',
     `• Then “${code.name}” is deleted. You can undo the merge (⌘Z / Ctrl+Z).`,
   ];
   const question = lines.filter(Boolean).join('\n');
@@ -142,6 +144,8 @@ export async function deleteCodebookInteractive() {
   toast(`Deleted ${codes} code${codes === 1 ? '' : 's'}.`);
 }
 
+/** In consolidation mode, merges and renames also apply to the other coders' codebooks (see codebookSync.ts). */
+const allCodersNote = () => (activeConsolidation() && project.externalCodings.length ? 'The same is done in every coder’s codebook (consolidation mode).' : '');
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** Moves several codes under another code (null = top level), like dragging each of them. */
@@ -171,7 +175,7 @@ export async function mergeCodesInteractive(ids: string[], intoId: string): Prom
   const from = ids.filter((id) => id !== intoId);
   if (!into || !from.length) return false;
   const n = project.segments.filter((s) => from.includes(s.codeId)).length;
-  const question = `Their ${plural(n, 'segment')} and any subcodes move to “${into.name}”, and the merged codes are removed.`;
+  const question = `Their ${plural(n, 'segment')} and any subcodes move to “${into.name}”, and the merged codes are removed.` + (allCodersNote() ? `\n${allCodersNote()}` : '');
   if (!(await confirmAction(question, { title: `Merge ${plural(from.length, 'code')} into “${into.name}”?`, confirm: 'Merge' }))) {
     return false;
   }

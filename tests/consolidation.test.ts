@@ -182,3 +182,39 @@ describe('consolidation as a coder', () => {
     void ui;
   });
 });
+
+describe('codebook changes in consolidation mode', () => {
+  it('renames and merges codes in every coder’s codebook too (one undo step)', async () => {
+    const { mergeCode, updateCode } = await import('../src/model/codes');
+    const trust = codeForPath('Trust');
+    const trustSub = codeForPath('Trust > Doubt');
+    const pw = codeForPath('Passwords');
+    commit();
+    const annaDoubt = seg(anna.codes, anna.segments, 'Trust > Doubt', 0, 4);
+    const annaPw = seg(anna.codes, anna.segments, 'Passwords', 22, 30);
+    commit();
+    // Outside consolidation mode nothing else changes.
+    updateCode(trustSub.id, { name: 'Distrust' });
+    expect(anna.codes.some((c) => c.name === 'Distrust')).toBe(false);
+    updateCode(trustSub.id, { name: 'Doubt' });
+
+    const x = startConsolidation([MINE_KEY, anna.id])!;
+    seg(x.codes, x.segments, 'Passwords', 22, 30);
+    commit();
+    updateCode(trust.id, { name: 'Confidence' });
+    const names = (codes: ExternalCoding['codes']) => codes.map((c) => codePathParts(c, codes).join(' > ')).sort();
+    expect(names(anna.codes)).toEqual(['Confidence', 'Confidence > Doubt', 'Passwords']);
+
+    mergeCode(pw.id, trustSub.id);
+    const annaNow = project.externalCodings.find((c) => c.id === anna.id)!;
+    expect(names(annaNow.codes)).toEqual(['Confidence', 'Confidence > Doubt']);
+    expect(annaNow.segments.map((s) => s.id).sort()).toEqual([annaDoubt.id, annaPw.id].sort());
+    expect(new Set(annaNow.segments.map((s) => s.codeId)).size).toBe(1);
+    // The consolidation had no “Confidence > Doubt”: it is created there.
+    const cons = project.externalCodings.find((c) => c.id === x.id)!;
+    expect(names(cons.codes)).toEqual(['Confidence', 'Confidence > Doubt']);
+
+    undo();
+    expect(names(project.externalCodings.find((c) => c.id === anna.id)!.codes)).toEqual(['Confidence', 'Confidence > Doubt', 'Passwords']);
+  });
+});

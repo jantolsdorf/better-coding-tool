@@ -6,6 +6,7 @@
 import { byOrder } from './codeOrder';
 import { getDoc } from './documents';
 import { activeLayer, layerCodes, layerSegments } from './layers';
+import { noteMerge } from './codebookSync';
 import { addOrMerge } from './segmentOps';
 import { commit, project, ui } from './state';
 import type { Code, Segment } from './types';
@@ -242,6 +243,10 @@ export function deleteAllCodes() {
 
 function mergeIn(list: Segment[], fromId: string, intoId: string) {
   for (const s of list.filter((x) => x.codeId === fromId)) {
+    if (s.rect) {
+      s.codeId = intoId;
+      continue;
+    }
     list.splice(list.indexOf(s), 1);
     const doc = getDoc(s.docId);
     if (doc) addOrMerge(list, doc, s.start, s.end, intoId, s.source);
@@ -263,6 +268,7 @@ export function mergeCodes(fromIds: string[], intoId: string) {
 function mergeOne(fromId: string, intoId: string) {
   const from = codeById(fromId);
   if (!from || fromId === intoId || !codeById(intoId)) return;
+  noteMerge(fromId, intoId);
   mergeIn(project.segments, fromId, intoId);
   for (const c of project.codes) {
     // If a code is merged into its own subcode, that subcode takes the merged code's place.
